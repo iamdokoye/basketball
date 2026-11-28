@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { revalidateTag, unstable_cache } from "next/cache";
+import { revalidateTag, unstable_cache, updateTag } from "next/cache";
 import { db, fetchAll } from "./supabase";
 import { gameContext, lengthScale, played, rateLine } from "./rating";
 import { isShotZone } from "./shotZones";
@@ -190,17 +190,15 @@ export async function deleteGameSummary(gameId: number): Promise<void> {
   }
 }
 
-let inMemoryFinalGames: Game[] | null = null;
-let inMemoryFinalGamesAt = 0;
-const IN_MEMORY_TTL_MS = 60_000;
-
 export function invalidateGamesCache(): void {
-  inMemoryFinalGames = null;
-  inMemoryFinalGamesAt = 0;
   try {
-    revalidateTag("final-games", "max");
+    updateTag("final-games");
   } catch {
-    // Outside request lifecycle
+    try {
+      revalidateTag("final-games", { expire: 0 });
+    } catch {
+      // Outside request lifecycle
+    }
   }
 }
 
@@ -335,9 +333,7 @@ async function loadFinalGames(): Promise<Game[]> {
 
         // Fill in missing final games
         const missingGames = await loadGamesDirect(undefined, missingIds);
-        for (const mg of missingGames) {
-          void saveGameSummary(mg);
-        }
+        await Promise.all(missingGames.map((mg) => saveGameSummary(mg)));
         const mapped = summaries.map(mapSummaryToGame);
         return [...mapped, ...missingGames].sort((a, b) => b.id - a.id);
       }
@@ -357,9 +353,7 @@ async function loadFinalGames(): Promise<Game[]> {
 
   const games = await loadGamesDirect(undefined, finalIds);
   // Backfill summaries for future reads
-  for (const g of games) {
-    void saveGameSummary(g);
-  }
+  await Promise.all(games.map((g) => saveGameSummary(g)));
   return games;
 }
 
@@ -375,25 +369,12 @@ const getCachedFinalGames = unstable_cache(
 );
 
 async function getFinalGames(): Promise<Game[]> {
-  if (
-    inMemoryFinalGames !== null &&
-    Date.now() - inMemoryFinalGamesAt < IN_MEMORY_TTL_MS
-  ) {
-    return inMemoryFinalGames;
-  }
-  const games = await getCachedFinalGames();
-  inMemoryFinalGames = games;
-  inMemoryFinalGamesAt = Date.now();
-  return games;
+  return getCachedFinalGames();
 }
 
 /** Loads games (all, or one) with roster, events and derived box score. */
 export async function loadGames(gameId?: number): Promise<Game[]> {
   if (gameId !== undefined) {
-    if (inMemoryFinalGames) {
-      const found = inMemoryFinalGames.find((g) => g.id === gameId);
-      if (found) return [found];
-    }
     return loadGamesDirect(gameId);
   }
   return listGames();
@@ -420,10 +401,6 @@ export const getGame = cache(async function getGame(
   id: number,
 ): Promise<Game | null> {
   if (!Number.isSafeInteger(id)) return null;
-  if (inMemoryFinalGames) {
-    const found = inMemoryFinalGames.find((g) => g.id === id);
-    if (found) return found;
-  }
   const games = await loadGamesDirect(id);
   return games[0] ?? null;
 });

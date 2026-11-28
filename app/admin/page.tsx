@@ -11,7 +11,18 @@ import { formatGameDateTime, leagueGameDay, leagueTimeZone } from "@/lib/format"
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminPage() {
+export default async function AdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ returnTo?: string }>;
+}) {
+  const { returnTo: rawReturnTo } = await searchParams;
+  const returnTo =
+    typeof rawReturnTo === "string" &&
+    rawReturnTo.startsWith("/") &&
+    !rawReturnTo.startsWith("//")
+      ? rawReturnTo
+      : undefined;
   const [a, players, games, votedAwards] = await Promise.all([
     getAccess(),
     listPlayers(),
@@ -122,7 +133,7 @@ export default async function AdminPage() {
           />
         </div>
       ) : a.adminConfigured ? (
-        <LoginForm />
+        <LoginForm returnTo={returnTo} />
       ) : (
         <p className="rounded-2xl bg-loss/10 p-4 text-sm font-semibold text-loss">
           Admin sign-in isn&apos;t set up yet. Add ADMIN_PASSWORD to the server environment.

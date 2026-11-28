@@ -3,10 +3,11 @@
 import { useActionState } from "react";
 import { adminLogin } from "@/lib/actions";
 
-export function LoginForm() {
+export function LoginForm({ returnTo }: { returnTo?: string }) {
   const [state, action, pending] = useActionState(adminLogin, undefined);
   return (
     <form action={action} className="glass-2 space-y-3 rounded-2xl p-4">
+      {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
       <label className="label block text-muted" htmlFor="password">
         Admin password
       </label>

@@ -36,28 +36,33 @@ export default function GameAdminActions({ gameId }: { gameId: number }) {
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <Link
-          href={`/games/${gameId}/edit`}
-          className="glass-1 rounded-full px-4 py-2 text-sm font-semibold active:scale-95"
-        >
-          Edit box score
-        </Link>
-        <button
-          onClick={reopen}
-          disabled={pending}
-          className="glass-1 rounded-full px-4 py-2 text-sm font-semibold active:scale-95 disabled:opacity-50"
-        >
-          Reopen to fix stats
-        </button>
-        <button
-          onClick={remove}
-          disabled={pending}
-          className="rounded-full px-4 py-2 text-sm font-semibold text-loss active:bg-loss/10 disabled:opacity-50"
-        >
-          Delete game
-        </button>
+    <div className="glass-1 space-y-2.5 rounded-2xl p-3.5 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="label text-muted">Game controls</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/games/${gameId}/edit`}
+            className="rounded-full bg-white/80 px-4 py-1.5 text-sm font-semibold text-ink ring-1 ring-black/10 transition hover:bg-white active:scale-95"
+          >
+            Edit box score
+          </Link>
+          <button
+            type="button"
+            onClick={reopen}
+            disabled={pending}
+            className="cursor-pointer rounded-full bg-white/80 px-4 py-1.5 text-sm font-semibold text-ink ring-1 ring-black/10 transition hover:bg-white active:scale-95 disabled:opacity-50"
+          >
+            Reopen to fix stats
+          </button>
+          <button
+            type="button"
+            onClick={remove}
+            disabled={pending}
+            className="cursor-pointer rounded-full px-3.5 py-1.5 text-sm font-semibold text-loss transition hover:bg-loss/10 active:bg-loss/15 disabled:opacity-50"
+          >
+            Delete game
+          </button>
+        </div>
       </div>
       {error && (
         <p role="alert" className="rounded-xl bg-loss/10 p-3 text-sm font-semibold text-loss">

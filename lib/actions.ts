@@ -9,7 +9,7 @@ import {
   getAccess,
   startAdminSession,
 } from "./access";
-import { db } from "./supabase";
+import { db, fetchAll } from "./supabase";
 import { cleanNicknames } from "./nicknames";
 import { isShotZone } from "./shotZones";
 import { CLOCK_TYPES, EVENT_TYPES, type EventType } from "./stats";
@@ -22,7 +22,7 @@ import {
   zonedTimeToMs,
   type Totals,
 } from "./import";
-import { invalidateGamesCache } from "./queries";
+import { deleteGameSummary, invalidateGamesCache } from "./queries";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -526,12 +526,53 @@ async function setStatus(
     .update({ status })
     .eq("id", gameId);
   if (error) return fail(GENERIC);
+  await deleteGameSummary(gameId);
+  invalidateGamesCache();
   revalidatePath("/", "layout");
   return { ok: true };
 }
 
 export async function finishGame(gameId: number): Promise<ActionResult> {
   return (await needPlay(gameId)) ?? setStatus(gameId, "final");
+}
+
+/** Updates a live target-score game's target (and optionally win-by margin), e.g. bumping from 20 to 30 or 40 mid-game. */
+export async function updateGameTarget(
+  gameId: number,
+  target: number,
+  winBy?: number,
+): Promise<ActionResult> {
+  const denied = await needPlay(gameId);
+  if (denied) return denied;
+  if (!isId(gameId)) return fail(GENERIC);
+
+  const cleanTarget = Math.floor(Number(target));
+  if (!(cleanTarget >= 1 && cleanTarget <= 100))
+    return fail("Target score must be between 1 and 100.");
+
+  const { data: game, error: gErr } = await db()
+    .from("games")
+    .select("status, game_type")
+    .eq("id", gameId)
+    .maybeSingle();
+  if (gErr || !game) return fail(GENERIC);
+  if (game.status !== "live")
+    return fail("Target score can only be adjusted while the game is live.");
+  if (game.game_type === "timed")
+    return fail("Timed games do not use a target score.");
+
+  const patch: { target: number; win_by?: number } = { target: cleanTarget };
+  if (winBy !== undefined) {
+    const cleanWinBy = Math.floor(Number(winBy));
+    if (!(cleanWinBy >= 1 && cleanWinBy <= 5))
+      return fail("Win-by margin must be between 1 and 5.");
+    patch.win_by = cleanWinBy;
+  }
+
+  const { error } = await db().from("games").update(patch).eq("id", gameId);
+  if (error) return fail("Couldn't update the target score. Try again.");
+  revalidatePath(`/games/${gameId}`);
+  return { ok: true };
 }
 
 export async function reopenGame(gameId: number): Promise<ActionResult> {
@@ -546,6 +587,8 @@ export async function deleteGame(gameId: number): Promise<ActionResult> {
 
   const { error } = await db().from("games").delete().eq("id", gameId);
   if (error) return fail(GENERIC);
+  await deleteGameSummary(gameId);
+  invalidateGamesCache();
   revalidatePath("/", "layout");
   redirect("/games");
 }
@@ -669,6 +712,7 @@ export async function importGame(input: {
       return fail("Couldn't save the plays. Try again.");
     }
   }
+  invalidateGamesCache();
   revalidatePath("/", "layout");
   redirect(`/games/${gameId}`);
 }
@@ -681,6 +725,7 @@ export async function importGame(input: {
 export async function adjustBoxScore(
   gameId: number,
   edits: { playerId: number; totals: Record<string, number> }[],
+  rules?: { target?: number; winBy?: number },
 ): Promise<ActionResult> {
   const denied = await needAdmin();
   if (denied) return denied;
@@ -688,12 +733,32 @@ export async function adjustBoxScore(
 
   const game = await db()
     .from("games")
-    .select("status, played_at")
+    .select("status, played_at, target, win_by, game_type")
     .eq("id", gameId)
     .maybeSingle();
   if (game.error || !game.data) return fail(GENERIC);
   if (game.data.status !== "final")
     return fail("Only a finished game can be edited this way.");
+
+  const rulesPatch: { target?: number; win_by?: number } = {};
+  if (game.data.game_type !== "timed" && rules) {
+    if (rules.target !== undefined) {
+      const cleanTarget = Math.floor(Number(rules.target));
+      if (!(cleanTarget >= 1 && cleanTarget <= 100))
+        return fail("Target score must be between 1 and 100.");
+      if (cleanTarget !== Number(game.data.target)) {
+        rulesPatch.target = cleanTarget;
+      }
+    }
+    if (rules.winBy !== undefined) {
+      const cleanWinBy = Math.floor(Number(rules.winBy));
+      if (!(cleanWinBy >= 1 && cleanWinBy <= 5))
+        return fail("Win-by margin must be between 1 and 5.");
+      if (cleanWinBy !== Number(game.data.win_by)) {
+        rulesPatch.win_by = cleanWinBy;
+      }
+    }
+  }
 
   const roster = await db()
     .from("game_players")
@@ -712,13 +777,24 @@ export async function adjustBoxScore(
     wanted.set(e.playerId, totals);
   }
 
-  const events = await db()
-    .from("events")
-    .select("id, player_id, type, at")
-    .eq("game_id", gameId)
-    .order("id", { ascending: false });
-  if (events.error) return fail(GENERIC);
-  const existing = events.data ?? [];
+  let existing: { id: number; player_id: number | null; type: string; at: string }[];
+  try {
+    existing = await fetchAll<{
+      id: number;
+      player_id: number | null;
+      type: string;
+      at: string;
+    }>((from, to) =>
+      db()
+        .from("events")
+        .select("id, player_id, type, at", { count: "exact" })
+        .eq("game_id", gameId)
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
+  } catch {
+    return fail(GENERIC);
+  }
 
   // New plays go at the end of the game: after the last play, or the start time if there are none.
   const endAt = existing.length
@@ -754,7 +830,9 @@ export async function adjustBoxScore(
       for (let i = 0; i < -delta; i++) remove.push(Number(have[i].id));
     }
   }
-  if (add.length === 0 && remove.length === 0) return { ok: true };
+  const hasRulesPatch = Object.keys(rulesPatch).length > 0;
+  if (add.length === 0 && remove.length === 0 && !hasRulesPatch)
+    return { ok: true };
 
   // Changing who scored (or how often) means the game no longer has a true last basket, so clutch
   // stats stop counting it. Quietly skipped before the estimated_order migration is run.
@@ -778,8 +856,26 @@ export async function adjustBoxScore(
       .in("id", remove);
     if (error) return fail("Couldn't save the changes. Try again.");
   }
-  if (scoringChanged)
-    await db().from("games").update({ estimated_order: true }).eq("id", gameId);
+  if (scoringChanged || hasRulesPatch) {
+    const gamePatch = {
+      ...rulesPatch,
+      ...(scoringChanged ? { estimated_order: true } : {}),
+    };
+    let { error } = await db().from("games").update(gamePatch).eq("id", gameId);
+    // Quietly skip estimated_order before that migration is run, while still saving rule changes.
+    if (error && scoringChanged && ["42703", "PGRST204"].includes(error.code ?? "")) {
+      if (hasRulesPatch) {
+        ({ error } = await db().from("games").update(rulesPatch).eq("id", gameId));
+      } else {
+        error = null;
+      }
+    }
+    if (error) return fail("Couldn't save the game settings. Try again.");
+  }
+  await deleteGameSummary(gameId);
+  invalidateGamesCache();
+  revalidatePath(`/games/${gameId}`);
+  revalidatePath(`/games/${gameId}/edit`);
   revalidatePath("/", "layout");
   return { ok: true };
 }

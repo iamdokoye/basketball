@@ -191,14 +191,24 @@ export default async function GamePage({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between gap-2 px-1">
         <Link
           href="/games"
           className="text-sm font-semibold text-muted hover:underline"
         >
           ← All games
         </Link>
-        <CourtAudioControls />
+        <div className="flex items-center gap-2">
+          {!access.isAdmin && access.adminConfigured && (
+            <Link
+              href={`/admin?returnTo=/games/${game.id}`}
+              className="rounded-full bg-black/[0.06] px-3 py-1.5 text-xs font-semibold text-muted transition hover:bg-black/10 hover:text-ink"
+            >
+              Admin edit
+            </Link>
+          )}
+          <CourtAudioControls />
+        </div>
       </div>
       <div className="glass-2 rounded-3xl p-5">
         <div className="label flex items-center justify-between text-muted">
@@ -227,6 +237,8 @@ export default async function GamePage({
           ))}
         </div>
       </div>
+
+      {access.isAdmin && <GameAdminActions gameId={game.id} />}
 
       {quarterScores.length > 0 && (
         <div className="glass-2 space-y-2 overflow-hidden rounded-2xl p-4">
@@ -441,6 +453,7 @@ export default async function GamePage({
         pogId={pog?.line.playerId}
         svpId={svp?.line.playerId}
         target={game.target}
+        winBy={game.winBy}
         gameType={game.gameType}
         quarterMinutes={game.quarterMinutes}
         quarterCount={game.quarterCount}
@@ -452,6 +465,7 @@ export default async function GamePage({
         pogId={pog?.line.playerId}
         svpId={svp?.line.playerId}
         target={game.target}
+        winBy={game.winBy}
         gameType={game.gameType}
         quarterMinutes={game.quarterMinutes}
         quarterCount={game.quarterCount}
@@ -462,8 +476,6 @@ export default async function GamePage({
         insights={buildGameHistoryInsights(game)}
         teamNames={{ A: "Team A", B: "Team B" }}
       />
-
-      {access.isAdmin && <GameAdminActions gameId={game.id} />}
     </div>
   );
 }
