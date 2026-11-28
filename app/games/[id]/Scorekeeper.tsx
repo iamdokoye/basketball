@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addLatePlayer, finishGame } from "@/lib/actions";
+import { addLatePlayer, finishGame, updateGameTarget } from "@/lib/actions";
 import { useGameSync } from "./useGameSync";
 import {
   buildClock,
@@ -178,17 +178,25 @@ export default function Scorekeeper({
   /** Plays a spoken or typed sentence saved without asking, kept for the Undo message. */
   const [saved, setSaved] = useState<{ text: string; grps: string[] } | null>(null);
   const [finishing, startFinish] = useTransition();
+  const [targetOpen, setTargetOpen] = useState(false);
+  const [draftTarget, setDraftTarget] = useState(target);
+  const [draftWinBy, setDraftWinBy] = useState(winBy);
+  const [savingTarget, setSavingTarget] = useState(false);
   // Plays are saved in the background (queued if the phone loses signal), and the server's copy
   // is polled so plays recorded on another phone show up here too. Paused while a menu is open.
   const sync = useGameSync({
     gameId,
     initialEvents,
     initialRoster,
-    paused: sheet !== null || voiceOpen,
+    initialTarget: target,
+    initialWinBy: winBy,
+    paused: sheet !== null || voiceOpen || targetOpen,
     onFinished: () => router.refresh(),
   });
   const events = sync.events;
   const roster = sync.roster;
+  const liveTarget = sync.target;
+  const liveWinBy = sync.winBy;
   const error = localError ?? sync.error;
 
   const lines = useMemo(
@@ -250,13 +258,13 @@ export default function Scorekeeper({
     () =>
       gameResult(
         score,
-        { target, winBy, gameType, quarterMinutes, quarterCount },
+        { target: liveTarget, winBy: liveWinBy, gameType, quarterMinutes, quarterCount },
         quarterInfo?.isGameEnded,
       ),
     [
       score,
-      target,
-      winBy,
+      liveTarget,
+      liveWinBy,
       gameType,
       quarterMinutes,
       quarterCount,
@@ -986,6 +994,35 @@ export default function Scorekeeper({
     });
   }
 
+  function openTargetSheet() {
+    setDraftTarget(liveTarget);
+    setDraftWinBy(liveWinBy);
+    setTargetOpen(true);
+  }
+
+  async function saveTarget(nextTarget: number, nextWinBy = liveWinBy) {
+    const cleanTarget = Math.max(1, Math.min(100, Math.floor(nextTarget) || liveTarget));
+    const cleanWinBy = Math.max(1, Math.min(5, Math.floor(nextWinBy) || 1));
+    const prevTarget = liveTarget;
+    const prevWinBy = liveWinBy;
+    setLocalError(null);
+    setSavingTarget(true);
+    sync.setRules(cleanTarget, cleanWinBy);
+    setTargetOpen(false);
+    try {
+      const res = await updateGameTarget(gameId, cleanTarget, cleanWinBy);
+      if (!res.ok) {
+        sync.setRules(prevTarget, prevWinBy);
+        setLocalError(res.error);
+      }
+    } catch {
+      sync.setRules(prevTarget, prevWinBy);
+      setLocalError("Couldn't update the target score. Try again.");
+    } finally {
+      setSavingTarget(false);
+    }
+  }
+
   const last = groups[groups.length - 1];
 
   // Spectators always see the plain cards. Scorers get the style they picked on this phone.
@@ -1138,10 +1175,22 @@ export default function Scorekeeper({
                     {quarterMinutes}m / Q
                   </span>
                 </>
+              ) : !readOnly ? (
+                <button
+                  type="button"
+                  onClick={openTargetSheet}
+                  title="Change target score"
+                  className="flex flex-col items-center rounded-xl px-2 py-1 transition hover:bg-black/[0.05] active:scale-95"
+                >
+                  <span className="underline decoration-dotted underline-offset-2">
+                    {liveWinBy > 1 ? `to ${liveTarget}` : `first to ${liveTarget}`}
+                  </span>
+                  {liveWinBy > 1 && <span>win by {liveWinBy}</span>}
+                </button>
               ) : (
                 <>
-                  <span>{winBy > 1 ? `to ${target}` : `first to ${target}`}</span>
-                  {winBy > 1 && <span>win by {winBy}</span>}
+                  <span>{liveWinBy > 1 ? `to ${liveTarget}` : `first to ${liveTarget}`}</span>
+                  {liveWinBy > 1 && <span>win by {liveWinBy}</span>}
                 </>
               )}
             </div>
@@ -1519,8 +1568,8 @@ export default function Scorekeeper({
       <LiveWinProbability
         scoreA={score.A}
         scoreB={score.B}
-        target={target}
-        winBy={winBy}
+        target={liveTarget}
+        winBy={liveWinBy}
         gameType={gameType}
         quarterMinutes={quarterMinutes}
         quarterCount={quarterCount}
@@ -1570,27 +1619,60 @@ export default function Scorekeeper({
       )}
 
       {result.over && (
-        <div className="glass-1 flex items-center justify-between gap-3 rounded-2xl !bg-win/15 p-4">
+        <div className="glass-1 flex flex-wrap items-center justify-between gap-3 rounded-2xl !bg-win/15 p-4">
           <div>
             <div className="font-extrabold text-emerald-900">
               Team {result.winner} wins!
             </div>
             <div className="text-sm text-muted">
-              Check the log, then lock it in.
+              {gameType === "target"
+                ? "Lock it in, or bump the target to keep playing."
+                : "Check the log, then lock it in."}
             </div>
           </div>
           {!readOnly && (
-            <button
-              onClick={finish}
-              disabled={finishing || sync.pending > 0}
-              className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper active:scale-95 disabled:opacity-60"
-            >
-              {finishing
-                ? "Finishing…"
-                : sync.pending > 0
-                  ? "Saving plays…"
-                  : "Finish game"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {gameType === "target" && (() => {
+                const top = Math.max(score.A, score.B);
+                const nextStep =
+                  top < 30 && liveTarget < 30
+                    ? 30
+                    : top < 40 && liveTarget < 40
+                      ? 40
+                      : Math.min(100, Math.ceil((Math.max(liveTarget, top) + 5) / 5) * 5);
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void saveTarget(nextStep, liveWinBy)}
+                      disabled={savingTarget || nextStep <= liveTarget}
+                      className="rounded-full bg-white/80 px-3.5 py-2 text-xs font-bold text-ink ring-1 ring-black/10 active:scale-95 disabled:opacity-50"
+                    >
+                      Play to {nextStep}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openTargetSheet}
+                      disabled={savingTarget}
+                      className="rounded-full bg-white/60 px-3 py-2 text-xs font-bold text-muted ring-1 ring-black/10 active:scale-95"
+                    >
+                      Set target
+                    </button>
+                  </>
+                );
+              })()}
+              <button
+                onClick={finish}
+                disabled={finishing || sync.pending > 0}
+                className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper active:scale-95 disabled:opacity-60"
+              >
+                {finishing
+                  ? "Finishing…"
+                  : sync.pending > 0
+                    ? "Saving plays…"
+                    : "Finish game"}
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -2001,6 +2083,104 @@ export default function Scorekeeper({
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Target Score Sheet */}
+      {targetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-black/40 backdrop-blur-sm transition-opacity"
+          onClick={() => setTargetOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-label="Target score"
+            className="glass-3 mx-auto w-full max-w-lg space-y-4 rounded-t-[28px] p-5 pb-8 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-ink">Target score</h3>
+                <p className="text-xs text-muted">
+                  Change what score you&apos;re playing to so win probability and ratings stay accurate.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTargetOpen(false)}
+                aria-label="Close"
+                className="rounded-full bg-black/[0.05] p-1.5 text-muted hover:text-ink active:scale-95"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {[15, 20, 21, 30, 40, 50].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setDraftTarget(preset)}
+                  className={`min-h-11 rounded-xl text-sm font-extrabold transition active:scale-95 ${
+                    draftTarget === preset
+                      ? "bg-ink text-paper shadow-sm"
+                      : "bg-white/70 text-ink ring-1 ring-black/10"
+                  }`}
+                >
+                  To {preset}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/60 p-3 ring-1 ring-black/5">
+              <label htmlFor="live-target-input" className="text-sm font-bold text-ink">
+                Custom target
+              </label>
+              <input
+                id="live-target-input"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={100}
+                value={draftTarget}
+                onChange={(e) =>
+                  setDraftTarget(
+                    Math.max(1, Math.min(100, Math.floor(Number(e.target.value)) || 1)),
+                  )
+                }
+                className="h-10 w-20 rounded-xl border border-black/10 bg-white px-2 text-center text-base font-extrabold text-ink outline-none focus:ring-2 focus:ring-court"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { v: 1, label: `First to ${draftTarget}` },
+                { v: 2, label: `To ${draftTarget}, win by 2` },
+              ].map((opt) => (
+                <button
+                  key={opt.v}
+                  type="button"
+                  onClick={() => setDraftWinBy(opt.v)}
+                  className={`min-h-11 rounded-xl px-3 text-xs font-bold transition active:scale-95 ${
+                    draftWinBy === opt.v
+                      ? "bg-court-ink text-white shadow-sm"
+                      : "bg-white/70 text-muted ring-1 ring-black/10"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void saveTarget(draftTarget, draftWinBy)}
+              disabled={savingTarget}
+              className="h-12 w-full rounded-full bg-ink text-sm font-bold text-paper shadow-md transition active:scale-[0.99] disabled:opacity-50"
+            >
+              {savingTarget ? "Updating…" : `Play to ${draftTarget}`}
+            </button>
           </div>
         </div>
       )}

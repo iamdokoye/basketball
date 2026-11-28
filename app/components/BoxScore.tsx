@@ -84,6 +84,7 @@ export function BoxScoreTable({
   pogId,
   svpId,
   target,
+  winBy,
   gameType = "target",
   quarterMinutes,
   quarterCount,
@@ -97,6 +98,8 @@ export function BoxScoreTable({
   svpId?: number;
   /** Winning target score for pace normalization. */
   target?: number;
+  /** Win-by margin for target inference. */
+  winBy?: number;
   gameType?: "target" | "timed";
   quarterMinutes?: number;
   quarterCount?: number;
@@ -107,7 +110,7 @@ export function BoxScoreTable({
   const total = Object.fromEntries(
     SUM_KEYS.map((k) => [k, rows.reduce((t, l) => t + l[k], 0)]),
   ) as Record<(typeof SUM_KEYS)[number], number>;
-  const ctx = gameContext(lines, target, { gameType, quarterMinutes, quarterCount });
+  const ctx = gameContext(lines, target, { winBy, gameType, quarterMinutes, quarterCount });
   const accent = team === "A" ? "bg-court-soft" : "bg-away-soft";
 
   const advMap = new Map<number, PlayerAdvancedStats>(

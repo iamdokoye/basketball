@@ -50,10 +50,10 @@ export async function GET(
     Number.isSafeInteger(knownCount) &&
     knownCount >= 0;
 
-  // 1. Fetch game status
+  // 1. Fetch game status and target rules
   const { data: game, error: gameErr } = await db()
     .from("games")
-    .select("status")
+    .select("status, target, win_by")
     .eq("id", gameId)
     .maybeSingle();
 
@@ -61,6 +61,8 @@ export async function GET(
   if (!game) return NextResponse.json({ error: "not found" }, { status: 404 });
 
   const status = game.status as "live" | "final";
+  const target = Number(game.target ?? 20);
+  const winBy = Number(game.win_by ?? 1);
   const serverNow = Date.now();
 
   // If game is final, return status immediately so clients trigger completion
@@ -103,6 +105,8 @@ export async function GET(
       return NextResponse.json(
         {
           status,
+          target,
+          winBy,
           serverNow,
           notModified: true,
           totalCount: total,
@@ -127,6 +131,8 @@ export async function GET(
         return NextResponse.json(
           {
             status,
+            target,
+            winBy,
             serverNow,
             delta: true,
             newEvents: newEvents.map((e) => mapEvent(e as Record<string, unknown>)),
@@ -155,6 +161,8 @@ export async function GET(
   return NextResponse.json(
     {
       status,
+      target,
+      winBy,
       serverNow,
       ...(roster ? { roster } : {}),
       events: (events.data ?? []).map((e) => mapEvent(e as Record<string, unknown>)),

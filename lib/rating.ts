@@ -10,9 +10,12 @@ import type { StatLine } from "./stats";
 //      rebounds, assists and stops carry substantial value, while misses (-0.50) and turnovers (-0.80)
 //      penalize inefficient chucking and wasted possessions without over-penalizing primary scorers (see WEIGHTS).
 //   2. Context scales it: scoring in a low-scoring game counts for more (pace, dynamically scaled
-//      against the game target), and doing a lot in few minutes counts for more (time on the floor).
+//      against the game target), and doing a lot in few minutes counts for more (gently damped
+//      so shorter-stint players on deeper rotations don't get outsized inflation over ironmen).
 //      All weights are tuned for a game to 20, so production, margin and the inactivity bar are
 //      rescaled by 20 / target: the same relative performance rates the same in a game to 10 or 50.
+//      If a target game runs clearly past its scheduled target (e.g. set to 20, played to 40),
+//      gameContext automatically infers the higher target from the actual team scores.
 //   3. How their team did while they were on court (plus/minus) nudges it, minute-damped so brief
 //      cameos don't inherit outsized team swings.
 //   4. Inactivity decay: a player who stays on court without constructive contributions (makes,
@@ -38,12 +41,14 @@ export const RATING = {
   /** Bounds on the game-length scale so extreme targets (1 or 200) can't blow the rating up or flatten it. */
   minLengthScale: 0.1,
   maxLengthScale: 3,
-  /** Floor on the share of the game played used to scale a short stint. */
-  minShare: 0.3,
+  /** Floor on the share of the game played used to scale a short stint (caps max time multiplier around 1.30x). */
+  minShare: 0.35,
+  /** Exponent for minute scaling (0.25 gives a gentle ~1.18x boost at half-game and ~1.30x cap, avoiding 6v4 roster skew). */
+  timeExponent: 0.25,
   /** Floor on how little a short stint counts when averaging a player's games (5% for brief sub cameos). */
   weightFloor: 0.05,
-  /** Rating points per point of on-court margin, before pace and minute scaling (tuned to 0.15 for team success). */
-  plusMinusWeight: 0.15,
+  /** Impact per point of on-court margin, before pace and minute scaling (tuned to 0.25 so team success meaningfully nudges rating). */
+  plusMinusWeight: 0.25,
   /** Share of the game someone can be on court before the inactivity decay starts (a sub's grace period). */
   idleGrace: 0.08,
   /** Impact lost by being on court a whole game with zero constructive actions (about 5.0 out of 10). */
@@ -62,7 +67,7 @@ export const RATING = {
  *   outweigh scoring, while OREB (+0.40) prizes high-leverage second chances.
  * - Defense carries genuine weight: steals (+0.75) and blocks (+0.55) reward high-leverage stops.
  * - Turnovers (-0.80) penalize coughing up possessions.
- * - Missed free throws (-0.40) avoid double-penalizing drawn fouls.
+ * - Missed free throws (-0.25) stay proportional to a 1-point attempt vs a 2/3-point field goal miss (-0.50).
  */
 export const WEIGHTS = {
   /** Bonus for a made field goal, on top of its points. */
@@ -78,7 +83,7 @@ export const WEIGHTS = {
   defl: 0.25,
   pf: 0.35,
   /** Cost of a missed free throw. */
-  ftMiss: 0.40,
+  ftMiss: 0.25,
 };
 
 /** Game-wide numbers a rating is judged against. */
@@ -99,17 +104,54 @@ export function timedEffectiveTarget(quarterMinutes = 10, quarterCount = 4): num
   return Math.round((totalMins / 10) * RATING.refTarget);
 }
 
+/**
+ * Infers the effective target when a target game clearly continued past its scheduled target
+ * (for example, started at 20 but kept playing to 30 or 40), while leaving normal game-winning
+ * 3-pointers (e.g. 22-19) and win-by-2 deuce finishes (e.g. 24-22) at the configured target.
+ */
+export function inferEffectiveTarget(
+  lines: StatLine[],
+  rawTarget?: number,
+  winBy?: number,
+): number {
+  const base = rawTarget && rawTarget > 0 ? rawTarget : RATING.refTarget;
+  let scoreA = 0;
+  let scoreB = 0;
+  for (const l of lines) {
+    if (l.team === "A") scoreA += l.pts;
+    else if (l.team === "B") scoreB += l.pts;
+  }
+  const maxTeamScore = Math.max(scoreA, scoreB);
+  if (maxTeamScore <= base) return base;
+
+  const lead = Math.abs(scoreA - scoreB);
+  // With winBy === 1, a winning shot from below `base` can at most reach `base + 2` (3PT at base - 1).
+  if (winBy === 1) {
+    return maxTeamScore >= base + 3 ? maxTeamScore : base;
+  }
+  // With winBy > 1 (or unknown), allow tight deuce finishes (lead <= winBy) up to +20% / +5 pts,
+  // but infer a higher target whenever the score jumps past normal overtime or wins by a larger margin.
+  const overtimeBuffer = Math.max(5, Math.ceil(base * 0.2));
+  const nonDeuceJump = maxTeamScore >= base + 3 && lead > Math.max(2, winBy ?? 2);
+  if (maxTeamScore >= base + overtimeBuffer || nonDeuceJump) {
+    return maxTeamScore;
+  }
+  return base;
+}
+
 export function gameContext(
   lines: StatLine[],
   targetOrGame?:
     | number
     | {
         target?: number;
+        winBy?: number;
         gameType?: "target" | "timed";
         quarterMinutes?: number;
         quarterCount?: number;
       },
   rules?: {
+    winBy?: number;
     gameType?: "target" | "timed";
     quarterMinutes?: number;
     quarterCount?: number;
@@ -132,12 +174,16 @@ export function gameContext(
       effectiveRules?.quarterCount,
     );
   } else if (rawTarget && rawTarget > 0) {
-    effectiveTarget = rawTarget;
+    effectiveTarget = inferEffectiveTarget(lines, rawTarget, effectiveRules?.winBy);
   } else if (maxSec > 600) {
     // If target was omitted or 0 but game lasted longer than 10 mins, estimate equivalent target
-    effectiveTarget = Math.max(RATING.refTarget, Math.round((maxSec / 600) * RATING.refTarget));
+    effectiveTarget = inferEffectiveTarget(
+      lines,
+      Math.max(RATING.refTarget, Math.round((maxSec / 600) * RATING.refTarget)),
+      effectiveRules?.winBy,
+    );
   } else {
-    effectiveTarget = RATING.refTarget;
+    effectiveTarget = inferEffectiveTarget(lines, RATING.refTarget, effectiveRules?.winBy);
   }
 
   return {
@@ -247,7 +293,7 @@ export function rateLine(
   const length = lengthScale(ctx.target);
 
   const share = shareOfGame(l, ctx);
-  const time = 1 / Math.sqrt(Math.max(share, R.minShare));
+  const time = Math.pow(Math.max(share, R.minShare), -R.timeExponent);
 
   // Inactivity decay: penalizes extended court time without constructive plays.
   // Smoothly decays as positive plays accumulate (3 constructive plays in a game to refTarget

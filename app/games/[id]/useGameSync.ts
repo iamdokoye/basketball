@@ -57,6 +57,8 @@ export function useGameSync({
   gameId,
   initialEvents,
   initialRoster,
+  initialTarget = 20,
+  initialWinBy = 1,
   paused,
   onFinished,
 }: {
@@ -64,12 +66,16 @@ export function useGameSync({
   initialEvents: GameEvent[];
   /** Everyone in the game at the start. Players added later arrive through the poll. */
   initialRoster: RosterEntry[];
+  initialTarget?: number;
+  initialWinBy?: number;
   /** Skip polling (e.g. while a menu is open so options don't shift under a tap). */
   paused: boolean;
   onFinished: () => void;
 }) {
   const [base, setBase] = useState<GameEvent[]>(initialEvents);
   const [serverRoster, setServerRoster] = useState<RosterEntry[]>(initialRoster);
+  const [target, setTarget] = useState(initialTarget);
+  const [winBy, setWinBy] = useState(initialWinBy);
   /** Players this phone just added: shown at once, and kept until the server's list includes them. */
   const [pendingRoster, setPendingRoster] = useState<RosterEntry[]>([]);
   const [adds, setAdds] = useState<Map<string, GameEvent[]>>(new Map());
@@ -231,6 +237,8 @@ export function useGameSync({
         if (!res.ok || stop) return;
         const data = (await res.json()) as {
           status: "live" | "final";
+          target?: number;
+          winBy?: number;
           serverNow?: number;
           notModified?: boolean;
           delta?: boolean;
@@ -244,6 +252,12 @@ export function useGameSync({
           offset.current = data.serverNow - (sentAt + Date.now()) / 2;
         }
         if (data.status === "final") return finishedRef.current();
+        if (typeof data.target === "number" && data.target > 0) {
+          setTarget(data.target);
+        }
+        if (typeof data.winBy === "number" && data.winBy > 0) {
+          setWinBy(data.winBy);
+        }
 
         if (data.roster) {
           const incoming = data.roster;
@@ -399,6 +413,11 @@ export function useGameSync({
     return [...base, ...mine].filter((e) => !removed.has(e.grp));
   }, [base, adds, removed]);
 
+  const setRules = useCallback((nextTarget: number, nextWinBy?: number) => {
+    setTarget(nextTarget);
+    if (nextWinBy !== undefined) setWinBy(nextWinBy);
+  }, []);
+
   const state: SyncState = !online
     ? "offline"
     : pending > 0
@@ -407,6 +426,9 @@ export function useGameSync({
   return {
     events,
     roster,
+    target,
+    winBy,
+    setRules,
     addToRoster,
     state,
     pending,

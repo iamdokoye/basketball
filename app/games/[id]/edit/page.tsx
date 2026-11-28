@@ -58,6 +58,9 @@ export default async function EditBoxScorePage({
       </h1>
       <EditBoxScore
         gameId={game.id}
+        initialTarget={game.target}
+        initialWinBy={game.winBy}
+        gameType={game.gameType}
         players={game.lines.map((l) => ({
           id: l.playerId,
           name: l.name,
