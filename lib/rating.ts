@@ -13,7 +13,9 @@ import type { StatLine } from "./stats";
 //      against the game target), and doing a lot in few minutes counts for more (gently damped
 //      so shorter-stint players on deeper rotations don't get outsized inflation over ironmen).
 //      All weights are tuned for a game to 20, so production, margin and the inactivity bar are
-//      rescaled by 20 / target: the same relative performance rates the same in a game to 10 or 50.
+//      rescaled for the game target. For shorter games (target < 20, e.g. games to 11), production
+//      uses square-root length scaling so small-sample hot/cold streaks don't swing ratings wildly,
+//      and plus/minus and inactivity decay are not amplified past the 20-point baseline.
 //      If a target game runs clearly past its scheduled target (e.g. set to 20, played to 40),
 //      gameContext automatically infers the higher target from the actual team scores.
 //   3. How their team did while they were on court (plus/minus) nudges it, minute-damped so brief
@@ -41,6 +43,10 @@ export const RATING = {
   /** Bounds on the game-length scale so extreme targets (1 or 200) can't blow the rating up or flatten it. */
   minLengthScale: 0.1,
   maxLengthScale: 3,
+  /** Exponent for scaling production in short games (target < refTarget); sqrt damps small-sample shooting variance. */
+  shortGameExponent: 0.5,
+  /** Damping applied to pace > 1 in target-score games so blowouts (low loser score) don't over-amplify stats. */
+  targetPaceBoost: 0.35,
   /** Floor on the share of the game played used to scale a short stint (caps max time multiplier around 1.30x). */
   minShare: 0.35,
   /** Exponent for minute scaling (0.25 gives a gentle ~1.18x boost at half-game and ~1.30x cap, avoiding 6v4 roster skew). */
@@ -282,35 +288,48 @@ export function rateLine(
   const expectedTotal =
     ctx.target && ctx.target > 0 ? ctx.target * 1.8 : R.refTotal;
   const minPtsThreshold = Math.max(10, expectedTotal * 0.35);
-  const pace = clamp(
+  const rawPace = clamp(
     expectedTotal / Math.max(ctx.totalPoints, minPtsThreshold),
     0.65,
     1.5,
   );
+  // In target-score games, totalPoints < expectedTotal mostly happens when the losing team scores
+  // very little in a blowout; damp upward pace scaling so blowouts aren't double-counted.
+  const pace =
+    ctx.gameType !== "timed" && rawPace > 1
+      ? 1 + (rawPace - 1) * R.targetPaceBoost
+      : rawPace;
 
-  // Every weight is tuned for a game to refTarget, so a longer game produces proportionally bigger
-  // raw numbers (production, margin) for the same relative performance. Scale them back down.
-  const length = lengthScale(ctx.target);
+  // Every weight is tuned for a game to refTarget. Longer games scale down linearly (20 / target),
+  // while shorter games (e.g. to 11) use sqrt scaling so small-sample hot/cold runs don't over-inflate
+  // or crater ratings.
+  const rawLength = lengthScale(ctx.target);
+  const prodLength =
+    rawLength > 1 ? Math.pow(rawLength, R.shortGameExponent) : rawLength;
 
   const share = shareOfGame(l, ctx);
   const time = Math.pow(Math.max(share, R.minShare), -R.timeExponent);
 
   // Inactivity decay: penalizes extended court time without constructive plays.
   // Smoothly decays as positive plays accumulate (3 constructive plays in a game to refTarget
-  // eliminates it completely; the bar scales with the game length).
+  // eliminates it completely; the bar scales with game length, and max penalty shrinks proportionally
+  // in shorter games so 1 basket in a quick game to 11 isn't punished like a full 20-point game).
   // Negative plays like fouls or turnovers NEVER reduce the idle penalty (prevents the "phantom foul" cliff).
+  const idleScale = Math.min(1, 1 / rawLength);
   const idle =
     l.sec > 0 && ctx.maxSec > 0
       ? -R.idleFull *
+        idleScale *
         (Math.max(0, share - R.idleGrace) / (1 - R.idleGrace)) *
-        Math.max(0, 1 - (productivePlays(l) * length) / 3)
+        Math.max(0, 1 - (productivePlays(l) * rawLength) / 3)
       : 0;
 
-  // Plus/minus is minute-damped with sqrt(share) so brief cameos don't inherit outsized team run impact
-  const pmImpact =
-    R.plusMinusWeight * l.plusMinus * Math.sqrt(share) * pace * length;
+  // Plus/minus is minute-damped with sqrt(share), scaled down for longer games, and never amplified
+  // above 1x or by pace so short-game variance and blowouts don't swing ratings excessively.
+  const pmScale = Math.min(1, rawLength);
+  const pmImpact = R.plusMinusWeight * l.plusMinus * Math.sqrt(share) * pmScale;
 
-  const impact = production(l) * pace * time * length + pmImpact + idle;
+  const impact = production(l) * pace * time * prodLength + pmImpact + idle;
   const rating =
     impact >= 0
       ? R.base + (R.max - R.base) * Math.tanh(impact / R.upScale)
