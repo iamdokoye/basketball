@@ -133,6 +133,7 @@ function getSupportedAudioMime(): string | undefined {
 export function VoiceEntry({
   roster,
   court,
+  disqualified,
   lastMissTeam,
   lastPlay,
   onCommit,
@@ -142,6 +143,7 @@ export function VoiceEntry({
 }: {
   roster: RosterEntry[];
   court: Set<number>;
+  disqualified?: Set<number>;
   /** Team of the last shot that was missed with no rebound yet. */
   lastMissTeam: Team | null;
   /** Wording of the most recent play (what "undo" would remove), or null if there is none. */
@@ -218,6 +220,7 @@ export function VoiceEntry({
         name: p.name,
         team: p.team,
         onCourt: court.has(p.id),
+        disqualified: disqualified?.has(p.id),
       })),
       aliases: [
         ...roster.flatMap((p) =>
@@ -227,7 +230,7 @@ export function VoiceEntry({
       ],
       lastMissTeam,
     }),
-    [roster, court, aliases, lastMissTeam],
+    [roster, court, disqualified, aliases, lastMissTeam],
   );
 
   const [text, setText] = useState("");
@@ -460,7 +463,7 @@ export function VoiceEntry({
               : ""),
         )
         .join(". ");
-      const prompt = `Basketball pickup game. Players: ${rosterHint}. Plays: 2-pointer, 3-pointer, assist, rebound, steal, block, turnover, foul, sub, timeout.`;
+      const prompt = `Basketball pickup game. Players: ${rosterHint}. Plays: 2-pointer, 3-pointer, assist, rebound, steal, block, turnover, foul, technical foul, sub, timeout.`;
 
       try {
         const form = new FormData();

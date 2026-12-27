@@ -1,20 +1,28 @@
+import type { BalancePillars, PlayerAttributeProfile } from "./attributes";
 import type { CareerLine } from "./queries";
 import { RATING, averageRating } from "./rating";
 
-// Fair-teams suggestion. Each player gets one "strength" number, then we search for the
-// split of the chosen players into two teams whose strengths are closest.
+// Fair-teams suggestion. Each player gets a blended "strength" number (combining game history
+// with physical/skill attributes), plus multi-axis pillars (shooting, size/rim, creation/quickness),
+// then we search for the split of the chosen players into balanced teams.
 
 /** Games' worth of "average player" each person starts with, so a new player isn't rated on one fluke night. */
 const PRIOR_GAMES = 3;
+/** Games at which box-score performance reaches half of its max 70% share next to scouting attributes. */
+const SCOUT_BLEND_GAMES = 5;
 /** How much win rate counts next to rating (rating points, out of 10, per 100% win rate swing). */
 const WIN_WEIGHT = 2;
 
 /**
- * strength = shrunk average rating + WIN_WEIGHT × (shrunk win rate − 50%).
- * "Shrunk" pulls players with few games toward the league average; someone with no games
- * is exactly average.
+ * Computes each player's balancing strength.
+ * When `profiles` are provided, blends actual game rating + win rate with the player's physical
+ * & skill scouting profile (100% scouting at 0 GP, smoothly blending up to 70% game performance
+ * / 30% scouting for veterans). Without `profiles`, falls back to shrunk rating + win rate.
  */
-export function playerStrengths(career: CareerLine[]): Map<number, number> {
+export function playerStrengths(
+  career: CareerLine[],
+  profiles?: Map<number, PlayerAttributeProfile>,
+): Map<number, number> {
   const played = career.filter((c) => c.gp > 0);
   const ratings = played.map((c) => averageRating(c.ratingSum, c.ratingW));
   const meanRating = ratings.length
@@ -28,7 +36,19 @@ export function playerStrengths(career: CareerLine[]): Map<number, number> {
       (c.gp * rating + PRIOR_GAMES * meanRating) / (c.gp + PRIOR_GAMES);
     const decided = c.wins + c.losses;
     const shrunkWin = (c.wins + PRIOR_GAMES * 0.5) / (decided + PRIOR_GAMES);
-    out.set(c.playerId, shrunkRating + WIN_WEIGHT * (shrunkWin - 0.5));
+    const perfStrength = shrunkRating + WIN_WEIGHT * (shrunkWin - 0.5);
+
+    const profile = profiles?.get(c.playerId);
+    if (!profile) {
+      out.set(c.playerId, perfStrength);
+      continue;
+    }
+    const perfWeight =
+      c.gp > 0 ? (c.gp / (c.gp + SCOUT_BLEND_GAMES)) * 0.7 : 0;
+    out.set(
+      c.playerId,
+      perfWeight * perfStrength + (1 - perfWeight) * profile.scoutingScore,
+    );
   }
   return out;
 }
@@ -62,16 +82,33 @@ function combos(n: number, k: number, visit: (picked: number[]) => void) {
   rec(0);
 }
 
+function pillarSpread(
+  teams: number[][],
+  pillars?: (id: number) => BalancePillars,
+): number {
+  if (!pillars) return 0;
+  const keys: (keyof BalancePillars)[] = ["shooting", "sizeRim", "creation"];
+  let total = 0;
+  for (const k of keys) {
+    const avgs = teams.map((t) =>
+      t.length > 0 ? t.reduce((acc, id) => acc + pillars(id)[k], 0) / t.length : 0,
+    );
+    total += Math.max(...avgs) - Math.min(...avgs);
+  }
+  return total / keys.length;
+}
+
 /**
- * Splits `ids` into two teams as even in size as possible and as even in strength as
- * possible. Among splits within `tolerance` of the best, one is picked at random, so
- * calling it again ("Shuffle") gives a different but still fair result.
+ * Splits `ids` into two teams as even in size as possible and as even in strength (and skill
+ * pillars when provided) as possible. Among splits within `tolerance` of the best, one is picked
+ * at random, so calling it again ("Shuffle") gives a different but still fair result.
  */
 export function balanceTeams(
   ids: number[],
   strength: (id: number) => number,
   random: () => number = Math.random,
   tolerance = 0.08,
+  pillars?: (id: number) => BalancePillars,
 ): Split | null {
   const n = ids.length;
   if (n < 2) return null;
@@ -80,7 +117,7 @@ export function balanceTeams(
   const sizeB = n - sizeA;
   const sum = (idx: number[]) => idx.reduce((t, i) => t + s[i], 0);
 
-  let candidates: { idx: number[]; gap: number }[] = [];
+  let candidates: { idx: number[]; cost: number; gap: number }[] = [];
 
   if (n <= EXHAUSTIVE_LIMIT) {
     let best = Infinity;
@@ -90,13 +127,23 @@ export function balanceTeams(
       const inA = new Set(picked);
       const rest = [...Array(n).keys()].filter((i) => !inA.has(i));
       const gap = Math.abs(sum(picked) / sizeA - sum(rest) / sizeB);
-      if (gap < best - 1e-9) {
-        best = gap;
+      const pGap = pillars
+        ? pillarSpread(
+            [
+              picked.map((i) => ids[i]),
+              rest.map((i) => ids[i]),
+            ],
+            pillars,
+          )
+        : 0;
+      const cost = gap + 0.18 * pGap;
+      if (cost < best - 1e-9) {
+        best = cost;
         candidates = [];
       }
-      if (gap <= best + tolerance) candidates.push({ idx: [...picked], gap });
+      if (cost <= best + tolerance) candidates.push({ idx: [...picked], cost, gap });
     });
-    candidates = candidates.filter((c) => c.gap <= best + tolerance);
+    candidates = candidates.filter((c) => c.cost <= best + tolerance);
   } else {
     // Too many to search: snake draft strongest to weakest.
     const order = [...Array(n).keys()].sort((a, b) => s[b] - s[a]);
@@ -105,9 +152,8 @@ export function balanceTeams(
     order.forEach((i, k) =>
       ((Math.floor(k / 2) + k) % 2 === 0 ? a : b).push(i),
     );
-    candidates = [
-      { idx: a, gap: Math.abs(sum(a) / a.length - sum(b) / b.length) },
-    ];
+    const gap = Math.abs(sum(a) / a.length - sum(b) / b.length);
+    candidates = [{ idx: a, cost: gap, gap }];
   }
 
   const pick = candidates[Math.floor(random() * candidates.length)];
@@ -272,6 +318,7 @@ export function balanceMultiTeams(
   strength: (id: number) => number,
   pairSynergy?: (id1: number, id2: number) => number,
   random: () => number = Math.random,
+  pillars?: (id: number) => BalancePillars,
 ): MultiTeamResult {
   const k = Math.max(2, Math.min(4, numTeams));
   const n = ids.length;
@@ -298,8 +345,14 @@ export function balanceMultiTeams(
   const teamAvg = (t: number[]) =>
     t.length > 0 ? t.reduce((sum, id) => sum + strength(id), 0) / t.length : 0;
 
-  // Local optimization: try swapping pairs of players between teams to minimize max gap
-  let bestSpread = Math.max(...teams.map(teamAvg)) - Math.min(...teams.map(teamAvg));
+  const spreadCost = () => {
+    const strengthGap =
+      Math.max(...teams.map(teamAvg)) - Math.min(...teams.map(teamAvg));
+    return strengthGap + 0.18 * pillarSpread(teams, pillars);
+  };
+
+  // Local optimization: try swapping pairs of players between teams to minimize strength + pillar gap
+  let bestSpread = spreadCost();
 
   // Run up to 60 random swap iterations for fairness and variety
   for (let iter = 0; iter < 60; iter++) {
@@ -317,7 +370,7 @@ export function balanceMultiTeams(
     teams[t1][idx1] = teams[t2][idx2];
     teams[t2][idx2] = temp;
 
-    const newSpread = Math.max(...teams.map(teamAvg)) - Math.min(...teams.map(teamAvg));
+    const newSpread = spreadCost();
     if (newSpread <= bestSpread + 0.04) {
       bestSpread = newSpread;
     } else {

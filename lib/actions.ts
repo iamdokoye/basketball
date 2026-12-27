@@ -9,6 +9,8 @@ import {
   getAccess,
   startAdminSession,
 } from "./access";
+import { cleanAttributesInput } from "./attributes";
+import { readMe } from "./identity";
 import { db, fetchAll } from "./supabase";
 import { cleanNicknames } from "./nicknames";
 import { isShotZone } from "./shotZones";
@@ -32,6 +34,12 @@ const NEEDS_NICKNAMES_UPDATE =
   "Nicknames need a one-time database update. Run the newest SQL file in supabase/migrations (see the README).";
 const NEEDS_CLOCK_UPDATE =
   "The game clock and timeouts need a one-time database update. Run the newest SQL file in supabase/migrations (see the README).";
+const NEEDS_ATTRIBUTES_UPDATE =
+  "Player physicals & attributes need a one-time database update. Run supabase/migrations/20261227000000_player_attributes.sql in Supabase.";
+const NEEDS_FOUL_UPDATE =
+  "Technical fouls need a one-time database update. Run the newest SQL file in supabase/migrations (see the README).";
+const NEEDS_PASS_UPDATE =
+  "Pass tracking needs a one-time database update. Run the newest SQL file in supabase/migrations (see the README).";
 
 // ---- Permission guards (server-side; the UI only mirrors these) -----------
 
@@ -218,6 +226,82 @@ export async function updatePlayerJersey(
   return { ok: true };
 }
 
+/**
+ * Updates a player's height (cm) and weight (kg). Allowed for the player who claimed this
+ * profile on their device, during the open scoring window, or anytime for an admin.
+ */
+export async function updatePlayerPhysicals(
+  playerId: number,
+  heightCm: number | null,
+  weightKg: number | null,
+): Promise<ActionResult> {
+  if (!isId(playerId)) return fail(GENERIC);
+  const [access, me] = await Promise.all([getAccess(), readMe()]);
+  if (!access.isAdmin && !access.canPlay && me?.playerId !== playerId) {
+    return fail("Claim your profile on /me or sign in as admin to update height and weight.");
+  }
+
+  let cleanHeight: number | null = null;
+  if (heightCm !== null) {
+    const h = Math.round(Number(heightCm));
+    if (!Number.isFinite(h) || h < 120 || h > 240) {
+      return fail("Height must be between 120 cm (3'11\") and 240 cm (7'10\").");
+    }
+    cleanHeight = h;
+  }
+
+  let cleanWeight: number | null = null;
+  if (weightKg !== null) {
+    const w = Math.round(Number(weightKg) * 10) / 10;
+    if (!Number.isFinite(w) || w < 35 || w > 220) {
+      return fail("Weight must be between 35 kg (77 lbs) and 220 kg (485 lbs).");
+    }
+    cleanWeight = w;
+  }
+
+  const { error } = await db()
+    .from("players")
+    .update({ height_cm: cleanHeight, weight_kg: cleanWeight })
+    .eq("id", playerId);
+  if (error) {
+    return fail(
+      ["42703", "PGRST204"].includes(error.code ?? "")
+        ? NEEDS_ATTRIBUTES_UPDATE
+        : "Couldn't save height and weight. Try again.",
+    );
+  }
+
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** Updates a player's 1-10 scouting attribute overrides. Admin only. */
+export async function updatePlayerAttributes(
+  playerId: number,
+  rawAttributes: Record<string, number | null> | null,
+): Promise<ActionResult> {
+  const denied = await needAdmin();
+  if (denied) return denied;
+  if (!isId(playerId)) return fail(GENERIC);
+
+  const cleaned = cleanAttributesInput(rawAttributes);
+
+  const { error } = await db()
+    .from("players")
+    .update({ attributes: cleaned })
+    .eq("id", playerId);
+  if (error) {
+    return fail(
+      ["42703", "PGRST204"].includes(error.code ?? "")
+        ? NEEDS_ATTRIBUTES_UPDATE
+        : "Couldn't save attributes. Try again.",
+    );
+  }
+
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
 export async function setPlayerArchived(
   playerId: number,
   archived: boolean,
@@ -396,9 +480,11 @@ export async function recordGroup(
     }
   }
   const hasClock = events.some((e) => isClock(e.type));
-  // Out of bounds and shot locations each need their own migration. Until one is run, save the
-  // play without that detail rather than losing the whole shot. Shot locations are tried first,
-  // so an old database still keeps the out-of-bounds marker.
+  const hasTech = events.some((e) => e.type === "TECH");
+  const hasPass = events.some((e) => e.type === "PASS");
+  // Out of bounds, shot locations and passes each need their own migration. Until one is run,
+  // save the play without that detail rather than losing the whole shot. Shot locations are tried
+  // first, then out-of-bounds, then pass markers.
   const without = (type: EventType) => {
     const rest = events.filter((e) => e.type !== type);
     return rest.length > 0 && rest.length < events.length
@@ -407,6 +493,7 @@ export async function recordGroup(
   };
   const dropZone = without("ZONE");
   const dropOob = without("OOB");
+  const dropPass = without("PASS");
   const missingOptional = ["23514", "23502", "42703"];
 
   // Fast path: one database function does every check and the insert in a single round trip.
@@ -437,8 +524,13 @@ export async function recordGroup(
   if (missingOptional.includes(rpc.error.code ?? "")) {
     if (dropZone) return dropZone();
     if (dropOob) return dropOob();
+    if (dropPass) return dropPass();
   }
-  // The table refused a clock play (old CHECK constraints or missing columns): update not run yet.
+  // The table refused a clock play, technical foul, or pass (old CHECK constraints or missing columns): update not run yet.
+  if (hasPass && ["23514", "23502", "42703"].includes(rpc.error.code ?? ""))
+    return fail(NEEDS_PASS_UPDATE);
+  if (hasTech && ["23514", "23502", "42703"].includes(rpc.error.code ?? ""))
+    return fail(NEEDS_FOUL_UPDATE);
   if (hasClock && ["23514", "23502", "42703"].includes(rpc.error.code ?? ""))
     return fail(NEEDS_CLOCK_UPDATE);
   // PGRST202 / 42883: the function isn't installed yet (migration not run), so use the
@@ -490,12 +582,17 @@ export async function recordGroup(
   if (missingOptional.includes(error?.code ?? "")) {
     if (dropZone) return dropZone();
     if (dropOob) return dropOob();
+    if (dropPass) return dropPass();
   }
   if (error)
     return fail(
-      hasClock && ["23514", "23502", "42703"].includes(error.code ?? "")
-        ? NEEDS_CLOCK_UPDATE
-        : GENERIC,
+      hasPass && ["23514", "23502", "42703"].includes(error.code ?? "")
+        ? NEEDS_PASS_UPDATE
+        : hasTech && ["23514", "23502", "42703"].includes(error.code ?? "")
+          ? NEEDS_FOUL_UPDATE
+          : hasClock && ["23514", "23502", "42703"].includes(error.code ?? "")
+            ? NEEDS_CLOCK_UPDATE
+            : GENERIC,
     );
   return { ok: true };
 }

@@ -1,4 +1,5 @@
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
+import { computePlayerAttributeProfiles } from "@/lib/attributes";
 import { playerStrengths } from "@/lib/balance";
 import { pairStats } from "@/lib/chemistry";
 import { TeamBuilder } from "./TeamBuilder";
@@ -13,7 +14,11 @@ export const metadata = {
 export default async function BuilderPage() {
   const [players, games] = await Promise.all([listPlayers(), listGames()]);
   const career = careerTotals(games, players);
-  const strengths = Object.fromEntries(playerStrengths(career));
+  const attributeProfiles = computePlayerAttributeProfiles(players, games);
+  const strengths = Object.fromEntries(playerStrengths(career, attributeProfiles));
+  const pillars = Object.fromEntries(
+    [...attributeProfiles.entries()].map(([id, prof]) => [id, prof.pillars]),
+  );
 
   // Compute synergy map for all pairs
   const pairs = pairStats(games);
@@ -29,6 +34,7 @@ export default async function BuilderPage() {
       players={players}
       career={career}
       strengths={strengths}
+      pillars={pillars}
       synergies={synergies}
     />
   );

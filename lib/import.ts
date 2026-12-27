@@ -18,6 +18,7 @@ export const STAT_FIELDS = [
   { key: "BLK", label: "Blocks" },
   { key: "TOV", label: "Turnovers" },
   { key: "FOUL", label: "Fouls" },
+  { key: "TECH", label: "Tech fouls" },
   { key: "DEFL", label: "Deflections" },
 ] as const satisfies readonly { key: EventType; label: string }[];
 
@@ -62,6 +63,7 @@ export function totalsFromLine(l: StatLine): Totals {
     BLK: l.blk,
     TOV: l.tov,
     FOUL: l.pf,
+    TECH: l.tf ?? 0,
     DEFL: l.defl,
   };
 }

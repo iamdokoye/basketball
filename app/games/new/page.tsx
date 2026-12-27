@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getAccess } from "@/lib/access";
+import { computePlayerAttributeProfiles } from "@/lib/attributes";
 import { playerStrengths } from "@/lib/balance";
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
 import NewGameForm from "./NewGameForm";
@@ -37,8 +38,12 @@ export default async function NewGamePage({
 
   const [allPlayers, games] = await Promise.all([listPlayers(), listGames()]);
   const players = allPlayers.filter((p) => !p.archived);
+  const attributeProfiles = computePlayerAttributeProfiles(allPlayers, games);
   const strengths = Object.fromEntries(
-    playerStrengths(careerTotals(games, allPlayers)),
+    playerStrengths(careerTotals(games, allPlayers), attributeProfiles),
+  );
+  const pillars = Object.fromEntries(
+    [...attributeProfiles.entries()].map(([id, prof]) => [id, prof.pillars]),
   );
 
   if (players.length < 2) {
@@ -96,6 +101,7 @@ export default async function NewGamePage({
       <NewGameForm
         players={players.map((p) => ({ id: p.id, name: p.name, injured: p.injured }))}
         strengths={strengths}
+        pillars={pillars}
         initialA={initialA}
         initialB={initialB}
         isAdmin={access.isAdmin}

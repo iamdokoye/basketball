@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { revalidateTag, unstable_cache, updateTag } from "next/cache";
 import { db, fetchAll } from "./supabase";
+import { parseStoredAttributes, type PlayerAttributeOverrides } from "./attributes";
 import { gameContext, lengthScale, played, rateLine } from "./rating";
 import { isShotZone } from "./shotZones";
 import {
@@ -22,6 +23,9 @@ export type Player = {
   nicknames: string[];
   injured: boolean;
   jersey?: string | null;
+  heightCm?: number | null;
+  weightKg?: number | null;
+  attributes?: PlayerAttributeOverrides | null;
 };
 
 const toNicknames = (v: unknown): string[] =>
@@ -58,14 +62,28 @@ export const listPlayers = cache(async function listPlayers(): Promise<Player[]>
     .order("name");
   if (error) throw new Error(error.message);
   return (data ?? [])
-    .map((p) => ({
-      id: Number(p.id),
-      name: String(p.name),
-      archived: Boolean(p.archived),
-      nicknames: toNicknames(p.nicknames),
-      injured: Boolean((p as { injured?: boolean }).injured),
-      jersey: (p as { jersey?: unknown }).jersey ? String((p as { jersey?: unknown }).jersey) : null,
-    }))
+    .map((p) => {
+      const row = p as {
+        injured?: boolean;
+        jersey?: unknown;
+        height_cm?: unknown;
+        weight_kg?: unknown;
+        attributes?: unknown;
+      };
+      const heightCm = Number(row.height_cm);
+      const weightKg = Number(row.weight_kg);
+      return {
+        id: Number(p.id),
+        name: String(p.name),
+        archived: Boolean(p.archived),
+        nicknames: toNicknames(p.nicknames),
+        injured: Boolean(row.injured),
+        jersey: row.jersey ? String(row.jersey) : null,
+        heightCm: Number.isFinite(heightCm) && heightCm > 0 ? heightCm : null,
+        weightKg: Number.isFinite(weightKg) && weightKg > 0 ? weightKg : null,
+        attributes: parseStoredAttributes(row.attributes),
+      };
+    })
     .sort((a, b) =>
       a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
     );
@@ -139,7 +157,11 @@ type SummaryRow = {
 
 function mapSummaryToGame(row: SummaryRow): Game {
   const g = row.games ?? ({} as Partial<GameRow>);
-  const lines = (Array.isArray(row.lines) ? row.lines : []) as StatLine[];
+  const lines = (Array.isArray(row.lines) ? row.lines : []).map((l) => ({
+    ...(l as StatLine),
+    pass: Number((l as Partial<StatLine>).pass ?? 0),
+    tf: Number((l as Partial<StatLine>).tf ?? 0),
+  }));
   const score = {
     A: Number(row.score_a) || 0,
     B: Number(row.score_b) || 0,
@@ -431,10 +453,12 @@ const SUMMED: (keyof StatLine)[] = [
   "dreb",
   "reb",
   "ast",
+  "pass",
   "stl",
   "blk",
   "tov",
   "pf",
+  "tf",
   "defl",
   "sec",
   "plusMinus",
@@ -490,7 +514,7 @@ export function careerTotals(
       }
       const scale = opts.standardize ? lengthScale(ctx.target) : 1;
       for (const k of SUMMED) {
-        (c[k] as number) += (line[k] as number) * (k === "sec" ? 1 : scale);
+        (c[k] as number) += Number(line[k] ?? 0) * (k === "sec" ? 1 : scale);
       }
       const mine = g.score[line.team];
       const theirs = g.score[line.team === "A" ? "B" : "A"];

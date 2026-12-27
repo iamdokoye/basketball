@@ -13,10 +13,12 @@ export const EVENT_TYPES = [
   "OREB",
   "DREB",
   "AST",
+  "PASS",
   "STL",
   "BLK",
   "TOV",
   "FOUL",
+  "TECH",
   "DEFL",
   "OOB",
   // Where a shot was taken from. Recorded in the same group as the make/miss, so undo removes it
@@ -93,10 +95,12 @@ export type StatLine = {
   dreb: number;
   reb: number;
   ast: number;
+  pass: number;
   stl: number;
   blk: number;
   tov: number;
   pf: number;
+  tf: number;
   defl: number;
   /** Seconds on court (wall clock between sub in/out). */
   sec: number;
@@ -122,10 +126,12 @@ export function emptyLine(p: Pick<RosterEntry, "id" | "name" | "team">): StatLin
     dreb: 0,
     reb: 0,
     ast: 0,
+    pass: 0,
     stl: 0,
     blk: 0,
     tov: 0,
     pf: 0,
+    tf: 0,
     defl: 0,
     sec: 0,
     plusMinus: 0,
@@ -181,6 +187,9 @@ function applyEvent(line: StatLine, type: EventType): void {
     case "AST":
       line.ast++;
       break;
+    case "PASS":
+      line.pass++;
+      break;
     case "STL":
       line.stl++;
       break;
@@ -192,6 +201,9 @@ function applyEvent(line: StatLine, type: EventType): void {
       break;
     case "FOUL":
       line.pf++;
+      break;
+    case "TECH":
+      line.tf++;
       break;
     case "DEFL":
       line.defl++;
@@ -333,8 +345,16 @@ export function describeGroup(events: GameEvent[], nameOf: (id: number) => strin
     return ["Timeout", [team, who].filter(Boolean).join(", ")].filter(Boolean).join(": ");
   }
 
+  const foul = find("FOUL");
+  const tech = find("TECH");
   const subIn = find("SUB_IN");
   const subOut = find("SUB_OUT");
+  if ((foul || tech) && subOut) {
+    const p = foul ?? tech!;
+    return tech
+      ? `${nameOf(p.playerId)} technical foul (disqualified · subbed out)`
+      : `${nameOf(p.playerId)} fouled out (subbed out)`;
+  }
   if (subIn || subOut) {
     if (subIn && subOut) return `${nameOf(subIn.playerId)} in for ${nameOf(subOut.playerId)}`;
     return subIn ? `${nameOf(subIn.playerId)} subbed in` : `${nameOf(subOut!.playerId)} subbed out`;
@@ -368,9 +388,11 @@ export function describeGroup(events: GameEvent[], nameOf: (id: number) => strin
     OREB: "offensive rebound",
     DREB: "defensive rebound",
     AST: "assist",
+    PASS: "pass",
     BLK: "block",
     TOV: "turnover",
     FOUL: "foul",
+    TECH: "technical foul",
     DEFL: "deflection",
     OOB: "ball out of bounds",
   };

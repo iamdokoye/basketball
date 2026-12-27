@@ -19,6 +19,7 @@ import { generateScoutingReport } from "@/lib/scouting";
 import { shelfEntries, trophyShelf } from "@/lib/trophies";
 import { fmtMinutes } from "@/lib/stats";
 import { Avatar } from "@/app/components/Avatar";
+import { PhysicalsEditor } from "@/app/components/PhysicalsEditor";
 import { JerseyEditor } from "./JerseyEditor";
 import { ClaimPlayer, SwitchPlayer } from "@/app/components/ClaimPlayer";
 import { PlayerBadges } from "@/app/components/PlayerBadges";
@@ -166,6 +167,7 @@ export default async function MePage() {
     pts: 0,
     reb: 0,
     ast: 0,
+    pass: 0,
     stl: 0,
     blk: 0,
     defl: 0,
@@ -226,7 +228,14 @@ export default async function MePage() {
         </div>
       </div>
 
-      <JerseyEditor playerId={player.id} currentJersey={player.jersey} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <JerseyEditor playerId={player.id} currentJersey={player.jersey} />
+        <PhysicalsEditor
+          playerId={player.id}
+          currentHeightCm={player.heightCm}
+          currentWeightKg={player.weightKg}
+        />
+      </div>
 
       {liveGame && (
         <Link

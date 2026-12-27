@@ -34,6 +34,7 @@ import { Countdown } from "@/app/components/Countdown";
 import { VoiceEntry } from "./VoiceEntry";
 import { ActionPad, type PadAction } from "./ActionPad";
 import { FollowUp, SavedToast, type ChipGroup } from "./FollowUp";
+import { StreamModePanel } from "./StreamModePanel";
 import { useScoreMode } from "./scoreMode";
 import { SCORE_MODES, type ScoreMode } from "./scoreModeShared";
 import { CourtAudioControls } from "@/app/components/CourtAudio";
@@ -50,6 +51,13 @@ import {
 } from "@/lib/courtAudio";
 import { detectOnFirePlayers } from "@/lib/momentum";
 import { buildPossession, readShotClock, type Possession } from "@/lib/possession";
+import {
+  buildFoulState,
+  disqualificationAfterFoul,
+  FIBA_FOULS,
+  getPlayerFoulInfo,
+  type DisqualificationReason,
+} from "@/lib/fouls";
 
 type Ev = {
   playerId: number;
@@ -80,12 +88,31 @@ type Sheet = {
 };
 
 /** A play that was just saved and can still take one more detail (who assisted, who rebounded...). */
-type FollowState = {
-  grp: string;
-  kind: "assist" | "rebound" | "stealFrom" | "blockShot";
-  /** The player the follow-up is about: the scorer, the shooter who missed, the stealer or the blocker. */
-  playerId: number;
-};
+type FollowState =
+  | {
+      grp: string;
+      kind: "assist" | "rebound" | "stealFrom" | "blockShot";
+      /** The player the follow-up is about: the scorer, the shooter who missed, the stealer or the blocker. */
+      playerId: number;
+    }
+  | {
+      grp: string;
+      kind: "foulShooter";
+      /** The player who committed the foul. */
+      playerId: number;
+      foulType: "FOUL" | "TECH";
+      /** 1 for technical foul, 2 for team bonus, or null for optional shooting foul. */
+      shots: number | null;
+      teamFoulsAfter: number;
+    }
+  | {
+      grp: string;
+      kind: "shootFT";
+      /** The player shooting free throws. */
+      playerId: number;
+      /** Free throws remaining in this trip, or null if open-ended shooting foul. */
+      remaining: number | null;
+    };
 
 const TONES = {
   good: "bg-win/15 text-emerald-800 ring-1 ring-win/30 active:bg-win/25",
@@ -294,6 +321,7 @@ export default function Scorekeeper({
   }, [breakOn, breakLeftMs, readOnly]);
 
   const [buzzerBeaterAlert, setBuzzerBeaterAlert] = useState<string | null>(null);
+  const [foulAlert, setFoulAlert] = useState<string | null>(null);
   // Who has the ball and the shot clock come from the saved plays, so they survive a reload and
   // spectators see them too. The toggle is just whether this phone shows the panel.
   const [showShotClock, setShowShotClock] = useState(gameType === "timed");
@@ -398,6 +426,29 @@ export default function Scorekeeper({
     roster.filter((p) => p.team === t && court.has(p.id));
   const bench = (t: Team) =>
     roster.filter((p) => p.team === t && !court.has(p.id));
+  const foulState = useMemo(
+    () =>
+      buildFoulState(events, roster, clock, {
+        gameType,
+        quarterMinutes,
+        quarterCount,
+        quarterInfo,
+      }),
+    [events, roster, clock, gameType, quarterMinutes, quarterCount, quarterInfo],
+  );
+  const disqualifiedSet = useMemo(
+    () =>
+      new Set(
+        [...foulState.players.entries()]
+          .filter(([, info]) => info.disqualified)
+          .map(([id]) => id),
+      ),
+    [foulState],
+  );
+  const eligibleBench = (t: Team) =>
+    bench(t).filter((p) => !disqualifiedSet.has(p.id));
+  const disqualifiedBench = (t: Team) =>
+    bench(t).filter((p) => disqualifiedSet.has(p.id));
   const opponents = (p: RosterEntry) => active(p.team === "A" ? "B" : "A");
   const mates = (p: RosterEntry) => active(p.team).filter((m) => m.id !== p.id);
 
@@ -438,6 +489,49 @@ export default function Scorekeeper({
         return "";
       }
     }
+    // Block subbing in a player who fouled out or was ejected.
+    if (!isRedo) {
+      for (const e of evs) {
+        if (e.type === "SUB_IN" && disqualifiedSet.has(e.playerId)) {
+          const info = getPlayerFoulInfo(foulState, e.playerId);
+          setSheet(null);
+          setLocalError(
+            `${shortName(nameOf(e.playerId))} ${info.ejected ? "was ejected (2 technicals)" : "fouled out (5 fouls)"} and cannot re-enter.`,
+          );
+          return "";
+        }
+      }
+    }
+
+    const finalEvs = [...evs];
+    let dqEvent: {
+      player: RosterEntry;
+      reason: DisqualificationReason;
+    } | null = null;
+    let lastFoul: { player: RosterEntry; type: "FOUL" | "TECH" } | null = null;
+
+    if (!isRedo) {
+      for (const e of evs) {
+        if (e.type !== "FOUL" && e.type !== "TECH") continue;
+        const p = roster.find((r) => r.id === e.playerId);
+        if (!p) continue;
+        lastFoul = { player: p, type: e.type };
+        const cur = getPlayerFoulInfo(foulState, p.id);
+        if (!cur.disqualified) {
+          const reason = disqualificationAfterFoul(cur, e.type);
+          if (reason) {
+            dqEvent = { player: p, reason };
+            if (
+              court.has(p.id) &&
+              !finalEvs.some((x) => x.playerId === p.id && x.type === "SUB_OUT")
+            ) {
+              finalEvs.push({ playerId: p.id, type: "SUB_OUT" });
+            }
+          }
+        }
+      }
+    }
+
     navigator.vibrate?.(12);
     setSheet(null);
     setLocalError(null);
@@ -445,7 +539,10 @@ export default function Scorekeeper({
     setSaved(null);
 
     // Audio SFX feedback
-    if (evs.some((e) => e.type === "MAKE2" || e.type === "MAKE3")) {
+    if (finalEvs.some((e) => e.type === "TECH") || dqEvent) {
+      playWhistle();
+    }
+    if (finalEvs.some((e) => e.type === "MAKE2" || e.type === "MAKE3")) {
       playSwish();
 
       // Check for Buzzer Beater!
@@ -453,20 +550,59 @@ export default function Scorekeeper({
         playBuzzer();
         playCheer();
         const shooterId =
-          evs.find((e) => e.type === "MAKE2" || e.type === "MAKE3")?.playerId ?? 0;
+          finalEvs.find((e) => e.type === "MAKE2" || e.type === "MAKE3")?.playerId ?? 0;
         const shooterName = shortName(nameOf(shooterId));
-        const shotType = evs.some((e) => e.type === "MAKE3") ? "3PT" : "2PT";
+        const shotType = finalEvs.some((e) => e.type === "MAKE3") ? "3PT" : "2PT";
         const remFmt = formatCountdown(quarterInfo.quarterRemainingMs);
         setBuzzerBeaterAlert(
           `🚨 ${shooterName} hits the ${shotType} BUZZER BEATER with ${remFmt} left in ${quarterInfo.quarterLabel}!`,
         );
         setTimeout(() => setBuzzerBeaterAlert(null), 6000);
       }
-    } else if (evs.some((e) => e.type === "MISS2" || e.type === "MISS3")) {
+    } else if (finalEvs.some((e) => e.type === "MISS2" || e.type === "MISS3")) {
       playClang();
     }
 
-    return sync.add(evs);
+    const grp = sync.add(finalEvs);
+
+    if (lastFoul) {
+      const oppTeam: Team = lastFoul.player.team === "A" ? "B" : "A";
+      const oppOnCourt = active(oppTeam);
+      const newTeamFouls = foulState.teams[lastFoul.player.team].teamFouls + 1;
+      const shots =
+        lastFoul.type === "TECH"
+          ? 1
+          : newTeamFouls >= FIBA_FOULS.teamBonusAt
+            ? 2
+            : null;
+      const ftFollow: Extract<FollowState, { kind: "foulShooter" }> | null =
+        oppOnCourt.length > 0
+          ? {
+              grp,
+              kind: "foulShooter",
+              playerId: lastFoul.player.id,
+              foulType: lastFoul.type,
+              shots,
+              teamFoulsAfter: newTeamFouls,
+            }
+          : null;
+
+      if (dqEvent && court.has(dqEvent.player.id)) {
+        const subs = eligibleBench(dqEvent.player.team);
+        if (subs.length > 0) {
+          forcedSubStep(dqEvent.player, dqEvent.reason, ftFollow);
+        } else {
+          setFoulAlert(
+            `${shortName(dqEvent.player.name)} ${dqEvent.reason === "ejected" ? "ejected (2 technicals)" : "fouled out (5 fouls)"} — no eligible subs left, ${TEAM_STYLE[dqEvent.player.team].label} plays shorthanded.`,
+          );
+          if (ftFollow) setFollow(ftFollow);
+        }
+      } else if (ftFollow) {
+        setFollow(ftFollow);
+      }
+    }
+
+    return grp;
   }
 
   const clockPlay = (type: "PAUSE" | "RESUME") =>
@@ -646,7 +782,7 @@ export default function Scorekeeper({
       sections: [
         {
           cols: 2,
-          options: bench(p.team).map((b) => ({
+          options: eligibleBench(p.team).map((b) => ({
             label: b.name,
             tone: "sub" as const,
             onPick: () =>
@@ -655,6 +791,46 @@ export default function Scorekeeper({
                 { playerId: b.id, type: "SUB_IN" },
               ]),
           })),
+        },
+      ],
+    });
+  }
+
+  function forcedSubStep(
+    p: RosterEntry,
+    reason: DisqualificationReason,
+    ftFollow: Extract<FollowState, { kind: "foulShooter" }> | null,
+  ) {
+    const subs = eligibleBench(p.team);
+    setSheet({
+      title:
+        reason === "ejected"
+          ? `${shortName(p.name)} ejected (2/2 tech)`
+          : `${shortName(p.name)} fouled out (5/5)`,
+      subtitle: `${TEAM_STYLE[p.team].label} must sub in a replacement (cannot return):`,
+      player: p,
+      sections: [
+        {
+          cols: 2,
+          options: [
+            ...subs.map((b) => ({
+              label: b.name,
+              tone: "sub" as const,
+              onPick: () => {
+                const subGrp = commit([{ playerId: b.id, type: "SUB_IN" }]);
+                if (ftFollow) setFollow({ ...ftFollow, grp: subGrp });
+              },
+            })),
+            {
+              label: "Play shorthanded",
+              hint: "no sub now",
+              tone: "neutral" as const,
+              onPick: () => {
+                setSheet(null);
+                if (ftFollow) setFollow(ftFollow);
+              },
+            },
+          ],
         },
       ],
     });
@@ -751,9 +927,10 @@ export default function Scorekeeper({
       () =>
         commit([{ playerId: p.id, type }]);
     const l = lines.find((x) => x.playerId === p.id)!;
+    const pfInfo = getPlayerFoulInfo(foulState, p.id);
     setSheet({
       title: p.name,
-      subtitle: `${l.pts} pts · ${l.reb} reb · ${l.ast} ast · ${l.pf} pf`,
+      subtitle: `${l.pts} pts · ${l.reb} reb · ${l.ast} ast · ${pfInfo.total}/5 pf${pfInfo.tf > 0 ? ` (${pfInfo.tf}T)` : ""}`,
       player: p,
       sections: [
         {
@@ -805,11 +982,21 @@ export default function Scorekeeper({
             { label: "Off. reb", onPick: solo("OREB") },
             { label: "Def. reb", onPick: solo("DREB") },
             { label: "Assist", onPick: solo("AST") },
+            { label: "Pass", onPick: solo("PASS") },
             { label: "Turnover", tone: "bad", onPick: solo("TOV") },
-            { label: "Foul", tone: "bad", onPick: solo("FOUL") },
+            {
+              label: `Personal foul (${pfInfo.total}/5)`,
+              tone: "bad",
+              onPick: solo("FOUL"),
+            },
+            {
+              label: `Technical (${pfInfo.tf}/2)`,
+              tone: "bad",
+              onPick: solo("TECH"),
+            },
           ],
         },
-        ...(bench(p.team).length > 0
+        ...(eligibleBench(p.team).length > 0
           ? [
               {
                 heading: "Substitution",
@@ -949,6 +1136,84 @@ export default function Scorekeeper({
           })),
         };
         break;
+      case "foulShooter": {
+        const oppTeam: Team = p.team === "A" ? "B" : "A";
+        const oppActive = active(oppTeam);
+        const title =
+          f.foulType === "TECH"
+            ? `Tech on ${who} · ${TEAM_STYLE[oppTeam].label} shoots 1 FT — who?`
+            : f.shots === 2
+              ? `${TEAM_STYLE[p.team].label} penalty (${f.teamFoulsAfter}/5) · 2 FTs — who?`
+              : `Foul on ${who} (${TEAM_STYLE[p.team].label} ${f.teamFoulsAfter}/5) · Shooting foul?`;
+        out = {
+          title,
+          groups: [
+            {
+              chips: oppActive.map((opp) => ({
+                key: `ft-who-${opp.id}`,
+                label: shortName(opp.name),
+                tone: f.shots ? ("good" as const) : ("neutral" as const),
+                onPick: () =>
+                  setFollow({
+                    grp: f.grp,
+                    kind: "shootFT",
+                    playerId: opp.id,
+                    remaining: f.shots,
+                  }),
+              })),
+            },
+          ],
+        };
+        break;
+      }
+      case "shootFT": {
+        const label =
+          f.remaining !== null
+            ? `${who} at the line · ${f.remaining} ${f.remaining === 1 ? "FT" : "FTs"} left`
+            : `${who} shooting free throws`;
+        out = {
+          title: label,
+          groups: [
+            {
+              chips: [
+                {
+                  key: `ft-make-${p.id}`,
+                  label: "FT +1",
+                  tone: "good" as const,
+                  onPick: () => {
+                    const nextGrp = commit([{ playerId: p.id, type: "MAKE_FT" }]);
+                    if (f.remaining === null || f.remaining > 1) {
+                      setFollow({
+                        grp: nextGrp,
+                        kind: "shootFT",
+                        playerId: p.id,
+                        remaining: f.remaining === null ? null : f.remaining - 1,
+                      });
+                    }
+                  },
+                },
+                {
+                  key: `ft-miss-${p.id}`,
+                  label: "FT Miss",
+                  tone: "bad" as const,
+                  onPick: () => {
+                    const nextGrp = commit([{ playerId: p.id, type: "MISS_FT" }]);
+                    if (f.remaining === null || f.remaining > 1) {
+                      setFollow({
+                        grp: nextGrp,
+                        kind: "shootFT",
+                        playerId: p.id,
+                        remaining: f.remaining === null ? null : f.remaining - 1,
+                      });
+                    }
+                  },
+                },
+              ],
+            },
+          ],
+        };
+        break;
+      }
     }
     return out.groups.some((g) => g.chips.length > 0) ? out : null;
   }
@@ -1041,7 +1306,7 @@ export default function Scorekeeper({
           <div
             role="radiogroup"
             aria-label="Scoring style"
-            className="grid grid-cols-3 gap-1 rounded-2xl bg-black/[0.05] p-1"
+            className="grid grid-cols-4 gap-1 rounded-2xl bg-black/[0.05] p-1"
           >
             {SCORE_MODES.map((m) => (
               <button
@@ -1073,6 +1338,7 @@ export default function Scorekeeper({
         <VoiceEntry
           roster={roster}
           court={court}
+          disqualified={disqualifiedSet}
           lastMissTeam={lastMissTeam}
           lastPlay={last ? describeGroup(last.events, nameOf) : null}
           onCommit={commit}
@@ -1098,8 +1364,9 @@ export default function Scorekeeper({
     { key: "blk", label: "Block", tone: "neutral", onPress: () => padPlayer && quickBlock(padPlayer) },
     { key: "tov", label: "Turnover", tone: "bad", onPress: () => padPlayer && quickSolo(padPlayer, "TOV") },
     { key: "pf", label: "Foul", tone: "bad", onPress: () => padPlayer && quickSolo(padPlayer, "FOUL") },
+    { key: "tf", label: "Tech", tone: "bad", onPress: () => padPlayer && quickSolo(padPlayer, "TECH") },
     { key: "defl", label: "Deflect", tone: "neutral", onPress: () => padPlayer && quickSolo(padPlayer, "DEFL") },
-    { key: "sub", label: "Sub out…", tone: "sub", onPress: () => padPlayer && bench(padPlayer.team).length > 0 && subOutStep(padPlayer) },
+    { key: "sub", label: "Sub out…", tone: "sub", onPress: () => padPlayer && eligibleBench(padPlayer.team).length > 0 && subOutStep(padPlayer) },
     { key: "undo", label: "↶ Undo", tone: "neutral", needsPlayer: false, onPress: undoLast },
     ...(redoStack.length > 0
       ? [
@@ -1141,6 +1408,24 @@ export default function Scorekeeper({
               ✕
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Disqualification / Foul-out Alert */}
+      {foulAlert && (
+        <div
+          role="status"
+          className="glass-1 flex items-center justify-between gap-3 rounded-2xl border border-loss/30 bg-loss/10 px-3.5 py-2.5 text-xs font-bold text-loss"
+        >
+          <span>🛑 {foulAlert}</span>
+          <button
+            type="button"
+            onClick={() => setFoulAlert(null)}
+            aria-label="Dismiss"
+            className="shrink-0 rounded-full bg-white/70 px-2 py-0.5 text-xs font-bold text-loss active:scale-95"
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -1194,6 +1479,52 @@ export default function Scorekeeper({
                 </>
               )}
             </div>
+          </div>
+
+          {/* Team fouls & FIBA Bonus indicator */}
+          <div className="hairline flex items-center justify-between gap-2 border-t bg-black/[0.015] px-4 py-1.5 text-[11px]">
+            {(["A", "B"] as const).map((t) => {
+              const tf = foulState.teams[t];
+              return (
+                <div
+                  key={t}
+                  className={`flex items-center gap-1.5 ${t === "B" ? "flex-row-reverse text-right" : ""}`}
+                >
+                  <span
+                    className={`tabular font-bold ${
+                      tf.inPenalty
+                        ? "text-loss"
+                        : tf.teamFouls === FIBA_FOULS.teamBonusAt - 1
+                          ? "text-amber-700"
+                          : "text-muted"
+                    }`}
+                  >
+                    Fouls {tf.teamFouls}/{FIBA_FOULS.teamBonusAt}
+                  </span>
+                  <span className="flex items-center gap-0.5" aria-hidden="true">
+                    {Array.from({ length: FIBA_FOULS.teamBonusAt }, (_, idx) => (
+                      <span
+                        key={idx}
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          idx < tf.teamFouls
+                            ? tf.inPenalty
+                              ? "bg-loss"
+                              : tf.teamFouls === FIBA_FOULS.teamBonusAt - 1
+                                ? "bg-amber-500"
+                                : "bg-ink/60"
+                            : "bg-black/10"
+                        }`}
+                      />
+                    ))}
+                  </span>
+                  {tf.inBonus && (
+                    <span className="rounded-full bg-win/15 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-emerald-800">
+                      Bonus · 2 FT
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           {/* Quarter tracker pills for timed games */}
@@ -1730,12 +2061,36 @@ export default function Scorekeeper({
 
       {view !== "pad" && controls}
 
+      {view === "stream" && !readOnly && (
+        <StreamModePanel
+          gameId={gameId}
+          roster={roster}
+          court={court}
+          score={score}
+          clockLabel={
+            gameType === "timed" && quarterInfo
+              ? `${quarterInfo.quarterLabel} · ${formatCountdown(quarterInfo.quarterRemainingMs)}`
+              : formatClock(elapsedNow(clock, nowMs))
+          }
+          clockRunning={clock.running}
+          recentPlays={[...groups]
+            .slice(-6)
+            .reverse()
+            .map((g) => describeGroup(g.events, nameOf))}
+          onCommit={(evs) => commit(evs)}
+          onSaved={setSaved}
+          onUndoGroup={removeGroup}
+          nameOf={nameOf}
+        />
+      )}
+
       {/* On-court cards + bench */}
       <div className="grid grid-cols-2 gap-3">
         {(["A", "B"] as const).map((t) => (
           <div key={t} className="space-y-2">
             {active(t).map((p) => {
               const l = lines.find((x) => x.playerId === p.id)!;
+              const pfInfo = getPlayerFoulInfo(foulState, p.id);
               const header = (
                 <div className="flex items-center gap-2">
                   <Avatar id={p.id} name={p.name} size="sm" jersey={p.jersey} />
@@ -1775,12 +2130,21 @@ export default function Scorekeeper({
                   )}
                   <span>{l.reb} reb</span>
                   <span>{l.ast} ast</span>
+                  {(l.pass ?? 0) > 0 && <span>{l.pass} pas</span>}
                   <span>{l.stl} stl</span>
                   <span>{l.blk} blk</span>
                   {l.tov > 0 && <span>{l.tov} to</span>}
-                  {l.pf > 0 && (
-                    <span className={l.pf >= 4 ? "font-bold text-loss" : ""}>
-                      {l.pf} pf
+                  {pfInfo.total > 0 && (
+                    <span
+                      className={
+                        pfInfo.disqualified
+                          ? "font-extrabold text-loss"
+                          : pfInfo.warning
+                            ? "font-bold text-amber-700"
+                            : ""
+                      }
+                    >
+                      {pfInfo.total}/5 pf{pfInfo.tf > 0 ? ` · ${pfInfo.tf}T` : ""}
                     </span>
                   )}
                 </div>
@@ -1877,27 +2241,59 @@ export default function Scorekeeper({
             {bench(t).length > 0 && (
               <div className="rounded-2xl bg-black/[0.04] p-2">
                 <div className="label mb-1 px-1 text-[10px] text-muted">
-                  {readOnly ? "Bench" : "Bench · tap to sub in"}
+                  {readOnly || eligibleBench(t).length === 0
+                    ? "Bench"
+                    : "Bench · tap to sub in"}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {bench(t).map((b) => (
-                    <button
-                      key={b.id}
-                      onClick={() => !readOnly && subInStep(b)}
-                      aria-disabled={readOnly}
-                      className={`flex items-center gap-1.5 rounded-full bg-white/70 py-1 pl-1 pr-3 text-sm font-semibold ring-1 ring-black/5 ${
-                        readOnly ? "cursor-default" : "active:bg-sub/10"
-                      }`}
-                    >
-                      <Avatar id={b.id} name={b.name} size="sm" jersey={b.jersey} />
-                      <span>{b.name}</span>
-                      {b.jersey && (
-                        <span className="text-[10px] font-black text-muted">
-                          #{b.jersey}
+                  {eligibleBench(t).map((b) => {
+                    const bf = getPlayerFoulInfo(foulState, b.id);
+                    return (
+                      <button
+                        key={b.id}
+                        onClick={() => !readOnly && subInStep(b)}
+                        aria-disabled={readOnly}
+                        className={`flex items-center gap-1.5 rounded-full bg-white/70 py-1 pl-1 pr-3 text-sm font-semibold ring-1 ring-black/5 ${
+                          readOnly ? "cursor-default" : "active:bg-sub/10"
+                        }`}
+                      >
+                        <Avatar id={b.id} name={b.name} size="sm" jersey={b.jersey} />
+                        <span>{b.name}</span>
+                        {b.jersey && (
+                          <span className="text-[10px] font-black text-muted">
+                            #{b.jersey}
+                          </span>
+                        )}
+                        {bf.total > 0 && (
+                          <span
+                            className={`text-[10px] font-bold ${bf.warning ? "text-amber-700" : "text-muted"}`}
+                          >
+                            {bf.total}/5{bf.tf > 0 ? `·${bf.tf}T` : ""}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                  {disqualifiedBench(t).map((b) => {
+                    const bf = getPlayerFoulInfo(foulState, b.id);
+                    return (
+                      <span
+                        key={b.id}
+                        title={
+                          bf.ejected
+                            ? "Ejected (2 technicals) — cannot re-enter"
+                            : "Fouled out (5 fouls) — cannot re-enter"
+                        }
+                        className="flex items-center gap-1.5 rounded-full bg-loss/10 py-1 pl-1 pr-2.5 text-sm font-semibold text-loss/80 opacity-80 ring-1 ring-loss/20"
+                      >
+                        <Avatar id={b.id} name={b.name} size="sm" jersey={b.jersey} />
+                        <span className="line-through">{b.name}</span>
+                        <span className="text-[10px] font-black uppercase">
+                          {bf.ejected ? "Ejected" : "Foul out"}
                         </span>
-                      )}
-                    </button>
-                  ))}
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -2006,12 +2402,29 @@ export default function Scorekeeper({
                 stamp={follow.grp}
                 title={followNow.title}
                 groups={followNow.groups}
-                sticky={follow.kind === "rebound"}
+                sticky={
+                  follow.kind === "rebound" ||
+                  follow.kind === "shootFT" ||
+                  (follow.kind === "foulShooter" && follow.shots !== null)
+                }
                 onDismiss={dismissFollow}
               />
             )}
             {view === "pad" && (
-              <ActionPad player={padPlayer} actions={padActions} />
+              <ActionPad
+                player={padPlayer}
+                foulBadge={
+                  padPlayer
+                    ? (() => {
+                        const pfInfo = getPlayerFoulInfo(foulState, padPlayer.id);
+                        return pfInfo.total > 0
+                          ? `${pfInfo.total}/5 PF${pfInfo.tf > 0 ? ` · ${pfInfo.tf}T` : ""}`
+                          : null;
+                      })()
+                    : null
+                }
+                actions={padActions}
+              />
             )}
           </div>
         </div>
@@ -2182,6 +2595,24 @@ export default function Scorekeeper({
               {savingTarget ? "Updating…" : `Play to ${draftTarget}`}
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Disqualification / Foul-out Alert */}
+      {foulAlert && (
+        <div
+          role="status"
+          className="glass-1 flex items-center justify-between gap-3 rounded-2xl border border-loss/30 bg-loss/10 px-3.5 py-2.5 text-xs font-bold text-loss"
+        >
+          <span>🛑 {foulAlert}</span>
+          <button
+            type="button"
+            onClick={() => setFoulAlert(null)}
+            aria-label="Dismiss"
+            className="shrink-0 rounded-full bg-white/70 px-2 py-0.5 text-xs font-bold text-loss active:scale-95"
+          >
+            ✕
+          </button>
         </div>
       )}
 

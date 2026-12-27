@@ -48,6 +48,24 @@ const TRAD_HEAD = [
   "MIN",
 ];
 
+const TRAD_HEAD_WITH_PASS = [
+  "PTS",
+  "RTG",
+  "FG",
+  "2P",
+  "3P",
+  "FT",
+  "REB",
+  "AST",
+  "PAS",
+  "STL",
+  "BLK",
+  "TO",
+  "PF",
+  "+/-",
+  "MIN",
+];
+
 const ADV_HEAD = [
   "PTS",
   "GmSc",
@@ -72,10 +90,12 @@ const SUM_KEYS = [
   "fta",
   "reb",
   "ast",
+  "pass",
   "stl",
   "blk",
   "tov",
   "pf",
+  "tf",
 ] as const;
 
 export function BoxScoreTable({
@@ -108,7 +128,7 @@ export function BoxScoreTable({
   const [mode, setMode] = useState<"traditional" | "advanced">("traditional");
   const rows = lines.filter((l) => l.team === team);
   const total = Object.fromEntries(
-    SUM_KEYS.map((k) => [k, rows.reduce((t, l) => t + l[k], 0)]),
+    SUM_KEYS.map((k) => [k, rows.reduce((t, l) => t + (l[k] ?? 0), 0)]),
   ) as Record<(typeof SUM_KEYS)[number], number>;
   const ctx = gameContext(lines, target, { winBy, gameType, quarterMinutes, quarterCount });
   const accent = team === "A" ? "bg-court-soft" : "bg-away-soft";
@@ -121,6 +141,8 @@ export function BoxScoreTable({
   const stickyName = "sticky-cell px-3 py-2 text-left";
 
   const hasAdvanced = Boolean(advanced && advanced.length > 0);
+  const showPasses = lines.some((l) => (l.pass ?? 0) > 0);
+  const tradHead = showPasses ? TRAD_HEAD_WITH_PASS : TRAD_HEAD;
 
   return (
     <div className="glass-2 overflow-hidden rounded-2xl">
@@ -163,7 +185,7 @@ export function BoxScoreTable({
           <thead>
             <tr className="label text-muted">
               <th className={`${stickyName} font-semibold`}>Player</th>
-              {(mode === "traditional" ? TRAD_HEAD : ADV_HEAD).map((h) => (
+              {(mode === "traditional" ? tradHead : ADV_HEAD).map((h) => (
                 <th key={h} className={`${cell} font-semibold`}>
                   {h}
                 </th>
@@ -173,6 +195,10 @@ export function BoxScoreTable({
           <tbody className="divide-y divide-black/[0.06]">
             {rows.map((l) => {
               const adv = advMap.get(l.playerId);
+              const tf = l.tf ?? 0;
+              const totalFouls = l.pf + tf;
+              const ejected = tf >= 2;
+              const fouledOut = !ejected && totalFouls >= 5;
               return (
                 <tr key={l.playerId}>
                   <td className={`${stickyName} font-semibold`}>
@@ -185,6 +211,22 @@ export function BoxScoreTable({
                     {!rateLine(l, ctx) && (
                       <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
                         DNP
+                      </span>
+                    )}
+                    {ejected && (
+                      <span
+                        title="Ejected (2 technical fouls)"
+                        className="ml-1.5 rounded bg-loss/15 px-1 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-loss"
+                      >
+                        EJ
+                      </span>
+                    )}
+                    {fouledOut && (
+                      <span
+                        title="Fouled out (5 fouls)"
+                        className="ml-1.5 rounded bg-loss/15 px-1 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-loss"
+                      >
+                        FO
                       </span>
                     )}
                     {l.playerId === pogId && (
@@ -229,10 +271,20 @@ export function BoxScoreTable({
                       </td>
                       <td className={cell}>{l.reb}</td>
                       <td className={cell}>{l.ast}</td>
+                      {showPasses && <td className={cell}>{l.pass ?? 0}</td>}
                       <td className={cell}>{l.stl}</td>
                       <td className={cell}>{l.blk}</td>
                       <td className={cell}>{l.tov}</td>
-                      <td className={cell}>{l.pf}</td>
+                      <td className={cell}>
+                        <span className={totalFouls >= 5 || ejected ? "font-bold text-loss" : ""}>
+                          {totalFouls}
+                        </span>
+                        {tf > 0 && (
+                          <span className="ml-1 text-[10px] font-bold text-amber-700">
+                            ({tf}T)
+                          </span>
+                        )}
+                      </td>
                       <td
                         className={`${cell} font-semibold ${
                           l.plusMinus > 0
@@ -296,10 +348,18 @@ export function BoxScoreTable({
                   </td>
                   <td className={cell}>{total.reb}</td>
                   <td className={cell}>{total.ast}</td>
+                  {showPasses && <td className={cell}>{total.pass}</td>}
                   <td className={cell}>{total.stl}</td>
                   <td className={cell}>{total.blk}</td>
                   <td className={cell}>{total.tov}</td>
-                  <td className={cell}>{total.pf}</td>
+                  <td className={cell}>
+                    {total.pf + total.tf}
+                    {total.tf > 0 && (
+                      <span className="ml-1 text-[10px] font-bold text-amber-700">
+                        ({total.tf}T)
+                      </span>
+                    )}
+                  </td>
                   <td className={cell} />
                   <td className={cell} />
                 </>

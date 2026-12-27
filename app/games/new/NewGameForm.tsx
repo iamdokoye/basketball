@@ -10,6 +10,7 @@ import {
   randomizeTeams,
   type RandomMatchupFlavor,
 } from "@/lib/balance";
+import type { BalancePillars } from "@/lib/attributes";
 import { playDiceRoll } from "@/lib/courtAudio";
 
 type Assign = { team: "A" | "B"; seq: number };
@@ -71,14 +72,17 @@ const MODES: {
 export default function NewGameForm({
   players,
   strengths,
+  pillars,
   initialA = [],
   initialB = [],
   isAdmin,
   windowOpen,
 }: {
   players: { id: number; name: string; injured?: boolean }[];
-  /** Player id -> strength (rating and win rate, from past games), for balancing. */
+  /** Player id -> strength (rating, win rate, and scouting attributes), for balancing. */
   strengths: Record<number, number>;
+  /** Player id -> tactical balance pillars (shooting, size/rim, creation). */
+  pillars?: Record<number, BalancePillars>;
   initialA?: number[];
   initialB?: number[];
   isAdmin?: boolean;
@@ -127,7 +131,15 @@ export default function NewGameForm({
   /** Everyone currently picked (on either team) is "playing"; split them into fair teams. */
   function balance() {
     const playing = players.filter((p) => assign[p.id]).map((p) => p.id);
-    const split = balanceTeams(playing, (id) => strengths[id] ?? 0);
+    const split = balanceTeams(
+      playing,
+      (id) => strengths[id] ?? 0,
+      Math.random,
+      0.08,
+      pillars
+        ? (id) => pillars[id] ?? { shooting: 5, sizeRim: 5, creation: 5 }
+        : undefined,
+    );
     if (!split) return;
     const next: Record<number, Assign | undefined> = {};
     // Strongest first, so the best players on each side are the starters.

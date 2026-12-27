@@ -10,6 +10,7 @@ export type VoicePlayer = {
   name: string;
   team: Team;
   onCourt: boolean;
+  disqualified?: boolean;
 };
 export type VoiceContext = {
   players: VoicePlayer[];
@@ -45,6 +46,7 @@ export type Play =
     }
   | { kind: "turnover"; player: Ref }
   | { kind: "foul"; player: Ref }
+  | { kind: "tech"; player: Ref }
   | { kind: "deflection"; player: Ref }
   | { kind: "sub"; out: Ref; in: Ref }
   | { kind: "pause" }
@@ -62,7 +64,7 @@ const STOP = new Set(
     "score scores scored make makes made hit hits sink sinks drain drains nail nails bucket buckets basket shot shots point points " +
     "miss misses missed brick bricks airball clank clanks rim no good assist assists assisted dime dimes dished pass passed " +
     "rebound rebounds board boards offensive defensive offense defense off def steal steals stole block blocks blocked swat swats reject rejects " +
-    "turnover turnovers turns over loses lost ball foul fouls fouled commits deflect deflects deflection tip tips " +
+    "turnover turnovers turns over loses lost ball foul fouls fouled commits tech technical technicals deflect deflects deflection tip tips " +
     "sub subs subbing substitution comes come coming checks check into timeout time call calls called team pause stop clock resume play " +
     "undo scratch cancel remove last one two three free throw throws layup dunk jumper triple pointer three paint corner baseline floater arc wing deep"
   ).split(/\s+/),
@@ -258,6 +260,7 @@ const R = {
     /\b(assist|assists|assisted|dime|dimes|dimed|dished|feeds?|sets? up)\b/,
   turnover:
     /\b(turnover|turns? it over|turns? the ball over|loses? the ball|lost the ball|travel|travels|traveled|travelled|travelling|fumbles?|bad pass|throws? it away|gives? it away|carries|double dribble)\b/,
+  tech: /\b(technical(?:\s+foul)?|tech(?:\s+foul)?)\b/,
   foul: /\b(foul|fouls|fouled|commits? a foul)\b/,
   deflection: /\b(deflect|deflects|deflected|deflection|tipped|batted)\b/,
 };
@@ -378,6 +381,7 @@ function parseClause(c: string, ments: Ref[]): Play | null {
 
   if (R.assist.test(c) && first) return { kind: "assist", player: rs[0] };
   if (R.turnover.test(c) && first) return { kind: "turnover", player: rs[0] };
+  if (R.tech.test(c) && first) return { kind: "tech", player: rs[0] };
   if (R.foul.test(c) && first) return { kind: "foul", player: rs[0] };
   if (R.deflection.test(c) && first)
     return { kind: "deflection", player: rs[0] };
@@ -730,13 +734,20 @@ export function buildPlay(p: Play, ctx: VoiceContext): Built | null {
     }
     case "turnover":
     case "foul":
+    case "tech":
     case "deflection": {
       const type: EventType =
-        p.kind === "turnover" ? "TOV" : p.kind === "foul" ? "FOUL" : "DEFL";
+        p.kind === "turnover"
+          ? "TOV"
+          : p.kind === "tech"
+            ? "TECH"
+            : p.kind === "foul"
+              ? "FOUL"
+              : "DEFL";
       benchCheck(p.player);
       return {
         events: [{ playerId: get(p.player)!.id, type }],
-        summary: `${nm(p.player)} ${p.kind}`,
+        summary: `${nm(p.player)} ${p.kind === "tech" ? "technical foul" : p.kind}`,
         warnings,
         errors,
       };
@@ -747,6 +758,10 @@ export function buildPlay(p: Play, ctx: VoiceContext): Built | null {
       if (o.team !== i.team)
         errors.push(
           "A substitution has to be between players on the same team.",
+        );
+      if (i.disqualified)
+        errors.push(
+          `${short(i.name)} fouled out or was ejected and cannot sub back in.`,
         );
       if (!o.onCourt) warnings.push(`${short(o.name)} isn't on the court.`);
       if (i.onCourt) warnings.push(`${short(i.name)} is already on the court.`);

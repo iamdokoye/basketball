@@ -69,7 +69,7 @@ export function PlayerStatsView({
     { label: "Total FTM/FTA", value: `${c.ftm}/${c.fta}`, sub: `${fmtPct(c.ftm, c.fta)} FT%` },
     { label: "Total Turnovers", value: c.tov.toLocaleString(), sub: `A/TO: ${c.tov ? (c.ast / c.tov).toFixed(2) : c.ast}` },
     { label: "Deflections", value: c.defl.toLocaleString(), sub: `${fmtAvg(c.defl, gp)} DEFL/G` },
-    { label: "Personal Fouls", value: c.pf.toLocaleString(), sub: `${fmtAvg(c.pf, gp)} PF/G` },
+    { label: "Personal Fouls", value: (c.pf + (c.tf ?? 0)).toLocaleString(), sub: `${fmtAvg(c.pf + (c.tf ?? 0), gp)} PF/G${(c.tf ?? 0) > 0 ? ` · ${c.tf} tech` : ""}` },
     { label: "Court Minutes", value: fmtMinutes(c.sec), sub: `${gp ? fmtMinutes(c.sec / gp) : "–"} /g` },
     { label: "Cumulative +/-", value: fmtSigned(c.plusMinus), sub: `${gp ? fmtSigned(c.plusMinus / gp, 1) : "–"} /g` },
     { label: "Games Played", value: String(c.gp), sub: `${c.wins}W - ${c.losses}L` },
@@ -104,6 +104,7 @@ export function PlayerStatsView({
       category: "Playmaking & Ball Control",
       rows: [
         { field: "Assists (AST)", total: c.ast, avg: fmtAvg(c.ast, gp), efficiency: "–" },
+        { field: "Passes (PASS)", total: c.pass ?? 0, avg: fmtAvg(c.pass ?? 0, gp), efficiency: "–" },
         { field: "Turnovers (TOV)", total: c.tov, avg: fmtAvg(c.tov, gp), efficiency: "–" },
         { field: "Assist / Turnover Ratio", total: c.tov ? (c.ast / c.tov).toFixed(2) : String(c.ast), avg: "–", efficiency: c.tov && c.ast / c.tov >= 2 ? "Elite" : "Standard" },
       ],
@@ -115,6 +116,7 @@ export function PlayerStatsView({
         { field: "Blocks (BLK)", total: c.blk, avg: fmtAvg(c.blk, gp), efficiency: "–" },
         { field: "Deflections (DEFL)", total: c.defl, avg: fmtAvg(c.defl, gp), efficiency: "–" },
         { field: "Personal Fouls (PF)", total: c.pf, avg: fmtAvg(c.pf, gp), efficiency: "–" },
+        { field: "Technical Fouls (TF)", total: c.tf ?? 0, avg: fmtAvg(c.tf ?? 0, gp), efficiency: "–" },
       ],
     },
     {

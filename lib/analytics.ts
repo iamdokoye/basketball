@@ -124,7 +124,7 @@ export function computeAdvancedLines(game: Game): PlayerAdvancedStats[] {
       l.stl +
       0.7 * l.ast +
       0.7 * l.blk -
-      0.4 * l.pf -
+      0.4 * (l.pf + (l.tf ?? 0)) -
       l.tov;
 
     return {

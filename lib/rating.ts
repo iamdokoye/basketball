@@ -215,13 +215,15 @@ export function played(l: StatLine): boolean {
     l.blk > 0 ||
     l.tov > 0 ||
     l.pf > 0 ||
-    l.defl > 0
+    (l.tf ?? 0) > 0 ||
+    l.defl > 0 ||
+    (l.pass ?? 0) > 0
   );
 }
 
 /** Anything recorded for this player in the game: a shot, free throw, rebound, assist, steal, block, turnover, foul or deflection. */
 export function actions(l: StatLine): number {
-  return l.fga + l.fta + l.reb + l.ast + l.stl + l.blk + l.tov + l.pf + l.defl;
+  return l.fga + l.fta + l.reb + l.ast + l.stl + l.blk + l.tov + l.pf + (l.tf ?? 0) + l.defl;
 }
 
 /**
@@ -246,7 +248,7 @@ export function production(l: StatLine, w: typeof WEIGHTS = WEIGHTS): number {
     w.ast * l.ast +
     w.blk * l.blk +
     w.defl * l.defl -
-    w.pf * l.pf -
+    w.pf * (l.pf + (l.tf ?? 0)) -
     w.tov * l.tov
   );
 }

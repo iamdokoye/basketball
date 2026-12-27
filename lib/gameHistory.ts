@@ -175,6 +175,7 @@ export function buildGameHistoryInsights(game: Game): GameHistoryInsights {
     const ast = find("AST");
     const tov = find("TOV");
     const foul = find("FOUL");
+    const tech = find("TECH");
     const defl = find("DEFL");
     const subIn = find("SUB_IN");
     const subOut = find("SUB_OUT");
@@ -357,16 +358,16 @@ export function buildGameHistoryInsights(game: Game): GameHistoryInsights {
       title = `${nameOf(rId)} ${isOff ? "offensive" : "defensive"} rebound`;
       detail = isOff ? "Second chance opportunity" : "Secured defensive glass";
     }
-    // 8. Foul / Deflection
-    else if (foul || defl) {
-      const ev = foul ?? defl!;
+    // 8. Foul / Technical / Deflection
+    else if (foul || tech || defl) {
+      const ev = tech ?? foul ?? defl!;
       const pId = ev.playerId;
       const pTeam = teamOf(pId) ?? "A";
       playTeam = pTeam;
       primaryPlayer = { id: pId, name: nameOf(pId), team: pTeam };
-      icon = foul ? "🛑" : "⚡";
-      title = `${nameOf(pId)} ${foul ? "personal foul" : "deflection"}`;
-      detail = foul ? "Foul called" : "Disrupted pass/play";
+      icon = tech ? "🟨" : foul ? "🛑" : "⚡";
+      title = `${nameOf(pId)} ${tech ? "technical foul" : foul ? "personal foul" : "deflection"}`;
+      detail = tech ? "Technical foul called" : foul ? "Foul called" : "Disrupted pass/play";
     }
     // 9. Substitution
     else if (subIn || subOut) {

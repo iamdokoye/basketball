@@ -5,7 +5,11 @@ import { Countdown } from "@/app/components/Countdown";
 import { LoginForm } from "./LoginForm";
 import { AwardVoteForm } from "./AwardVoteForm";
 import { ExportGames } from "./ExportGames";
-import { listGames, listPlayers, listVotedAwards } from "@/lib/queries";
+import { PlayerStatsTable, type AdminPlayerRow } from "./PlayerStatsTable";
+import { computePlayerAttributeProfiles } from "@/lib/attributes";
+import { playerStrengths } from "@/lib/balance";
+import { careerTotals, listGames, listPlayers, listVotedAwards } from "@/lib/queries";
+import { averageRating } from "@/lib/rating";
 import { groupByPeriod, quarterKey, yearKey } from "@/lib/mvp";
 import { formatGameDateTime, leagueGameDay, leagueTimeZone } from "@/lib/format";
 
@@ -36,6 +40,45 @@ export default async function AdminPage({
   const quarters = groupByPeriod(games, "quarter", tz, day);
   const thisYear = yearKey(a.now, tz);
   const thisQuarter = quarterKey(a.now, tz);
+
+  const career = careerTotals(games, players);
+  const careerMap = new Map(career.map((c) => [c.playerId, c]));
+  const attrProfiles = computePlayerAttributeProfiles(players, games);
+  const strengths = playerStrengths(career, attrProfiles);
+  const adminPlayerRows: AdminPlayerRow[] = players.map((p) => {
+    const c = careerMap.get(p.id);
+    const prof = attrProfiles.get(p.id)!;
+    return {
+      id: p.id,
+      name: p.name,
+      archived: p.archived,
+      injured: p.injured,
+      jersey: p.jersey ?? null,
+      gp: c?.gp ?? 0,
+      wins: c?.wins ?? 0,
+      losses: c?.losses ?? 0,
+      rating: c && c.gp > 0 ? averageRating(c.ratingSum, c.ratingW) : 0,
+      strength: strengths.get(p.id) ?? 6.5,
+      heightCm: p.heightCm ?? null,
+      weightKg: p.weightKg ?? null,
+      derived: prof.derived,
+      effective: prof.effective,
+      overrides: prof.overrides,
+      pts: c?.pts ?? 0,
+      fgm: c?.fgm ?? 0,
+      fga: c?.fga ?? 0,
+      fg3m: c?.fg3m ?? 0,
+      fg3a: c?.fg3a ?? 0,
+      ftm: c?.ftm ?? 0,
+      fta: c?.fta ?? 0,
+      reb: c?.reb ?? 0,
+      ast: c?.ast ?? 0,
+      stl: c?.stl ?? 0,
+      blk: c?.blk ?? 0,
+      tov: c?.tov ?? 0,
+      sec: c?.sec ?? 0,
+    };
+  });
 
   const periodList = [
     ...years.map((y) => ({ key: y.key, label: `Year ${y.label}` })),
@@ -114,6 +157,9 @@ export default async function AdminPage({
               + Tip Off
             </Link>
           </div>
+
+          {/* Admin player scouting attributes & career stats table */}
+          <PlayerStatsTable rows={adminPlayerRows} />
 
           {/* Record peer-voted awards (e.g. Most Spectacular Player) */}
           <AwardVoteForm

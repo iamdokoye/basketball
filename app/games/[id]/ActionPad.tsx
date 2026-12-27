@@ -25,9 +25,11 @@ const TONE = {
  */
 export function ActionPad({
   player,
+  foulBadge,
   actions,
 }: {
   player: RosterEntry | null;
+  foulBadge?: string | null;
   actions: PadAction[];
 }) {
   return (
@@ -39,6 +41,11 @@ export function ActionPad({
             <span className="min-w-0 flex-1 truncate text-sm font-extrabold">
               {player.name}
             </span>
+            {foulBadge && (
+              <span className="rounded-full bg-loss/10 px-2 py-0.5 text-[10px] font-bold text-loss">
+                {foulBadge}
+              </span>
+            )}
             <span
               className={`label ${player.team === "A" ? "text-court-ink" : "text-away-dark"}`}
             >

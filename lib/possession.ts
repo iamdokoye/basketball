@@ -9,6 +9,7 @@ import type { GameEvent, RosterEntry, Team } from "./stats";
 //   defensive rebound  -> the rebounder's team, 24      steal -> the stealer's team, 24
 //   offensive rebound  -> the rebounder's team, 14      turnover -> the other team, 24
 //   foul               -> the team that was fouled; the clock never goes below 14
+//   technical foul     -> does not change possession (handled when FTs / POSS are recorded)
 //   missed shot / out of bounds -> nobody has it, the clock is off until a rebound or the next play
 //   free throws        -> nobody has it, the clock is off
 //   POSS (scorekeeper) -> that team, 24

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getAccess } from "@/lib/access";
+import { formatHeightShort } from "@/lib/attributes";
+import { readMe } from "@/lib/identity";
 import { gameContext, rateLine } from "@/lib/rating";
 import { pairStats, relationsFor, type Mate } from "@/lib/chemistry";
 import { formatShortDay, leagueGameDay, leagueTimeZone } from "@/lib/format";
@@ -18,6 +20,7 @@ import { Avatar } from "@/app/components/Avatar";
 import { InjuredBadge } from "@/app/components/InjuredBadge";
 import { InjuryToggle } from "@/app/components/InjuryToggle";
 import { NicknamesButton } from "@/app/components/NicknamesEditor";
+import { PhysicalsEditor } from "@/app/components/PhysicalsEditor";
 import { RenamePlayerButton } from "@/app/components/RenamePlayer";
 import { RatingTrend, type TrendPoint } from "@/app/components/RatingTrend";
 import { computePlayerArchetype } from "@/lib/badges";
@@ -72,11 +75,12 @@ export default async function PlayerPage({
 }) {
   const { id } = await params;
   const playerId = Number(id);
-  const [players, games, access, votedAwards] = await Promise.all([
+  const [players, games, access, votedAwards, me] = await Promise.all([
     listPlayers(),
     listGames(),
     getAccess(),
     listVotedAwards(),
+    readMe(),
   ]);
   const player = players.find((p) => p.id === playerId);
   if (!player) notFound();
@@ -173,6 +177,7 @@ export default async function PlayerPage({
     pts: 0,
     reb: 0,
     ast: 0,
+    pass: 0,
     stl: 0,
     blk: 0,
     defl: 0,
@@ -241,6 +246,8 @@ export default async function PlayerPage({
           <p className="tabular text-sm font-semibold text-muted">
             {c.gp} {c.gp === 1 ? "game" : "games"} · {c.wins}-{c.losses}
             {c.gp > 0 && <> · {fmtMinutes(c.sec / c.gp)} min/g</>}
+            {player.heightCm && <> · {formatHeightShort(player.heightCm)}</>}
+            {player.weightKg && <> · {Number(player.weightKg.toFixed(1))} kg</>}
           </p>
           {player.nicknames.length > 0 && (
             <p className="truncate text-sm font-semibold text-court-ink">
@@ -276,6 +283,15 @@ export default async function PlayerPage({
           )}
         </div>
       </div>
+
+      {(access.isAdmin || access.canPlay || me?.playerId === player.id) && (
+        <PhysicalsEditor
+          playerId={player.id}
+          currentHeightCm={player.heightCm}
+          currentWeightKg={player.weightKg}
+          compact
+        />
+      )}
 
       {ranked && (
         <Link

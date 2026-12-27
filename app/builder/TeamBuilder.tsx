@@ -8,6 +8,7 @@ import {
   randomizeMultiTeams,
   type MultiTeamResult,
 } from "@/lib/balance";
+import type { BalancePillars } from "@/lib/attributes";
 import { playDiceRoll } from "@/lib/courtAudio";
 import type { CareerLine, Player } from "@/lib/queries";
 import { averageRating } from "@/lib/rating";
@@ -16,11 +17,13 @@ export function TeamBuilder({
   players,
   career,
   strengths,
+  pillars,
   synergies,
 }: {
   players: Player[];
   career: CareerLine[];
   strengths: Record<number, number>;
+  pillars?: Record<number, BalancePillars>;
   synergies: Record<string, number>;
 }) {
   const [tab, setTab] = useState<"balance" | "draft">("balance");
@@ -79,6 +82,10 @@ export function TeamBuilder({
       numTeams,
       (id) => strengths[id] ?? 5.0,
       getSynergy,
+      Math.random,
+      pillars
+        ? (id) => pillars[id] ?? { shooting: 5, sizeRim: 5, creation: 5 }
+        : undefined,
     );
     setBalanceResult(res);
   }
