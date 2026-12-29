@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getAccess } from "@/lib/access";
 import {
-  isOpen,
+  isPlayable,
   teamById,
   type TournamentMatch,
   type TournamentState,
@@ -17,7 +17,7 @@ export async function TournamentBanner({
 }) {
   const { canPlay } = await getAccess();
   const winner = teamById(t, m.winnerTeamId);
-  const next = t.matches.find((x) => isOpen(x) && !x.gameId);
+  const next = t.matches.find((x) => isPlayable(t, x) && !x.gameId);
   const a = teamById(t, next?.teamAId);
   const b = teamById(t, next?.teamBId);
   return (
@@ -33,6 +33,11 @@ export async function TournamentBanner({
               : `${winner.name} won`
             : "Ended level, so this one still needs a winner"}
         </p>
+        {t.stopped && t.championTeamId && (
+          <p className="text-sm text-muted">
+            Tournament stopped early. {teamById(t, t.championTeamId)?.name} took it by technicality.
+          </p>
+        )}
         {a && b && (
           <p className="text-sm text-muted">
             Next: {a.name} vs {b.name}

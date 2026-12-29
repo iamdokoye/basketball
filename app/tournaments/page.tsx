@@ -20,7 +20,7 @@ export const metadata = {
 /** One line on where an event stands. */
 function standing(t: TournamentState): string {
   const champion = teamById(t, t.championTeamId);
-  if (champion) return `${champion.name} won`;
+  if (champion) return `${champion.name} won${t.stopped ? " by technicality" : ""}`;
   const played = t.matches.filter((m) => m.winnerTeamId).length;
   if (t.format === "king_of_court") {
     const king = teamById(t, t.currentKingTeamId);

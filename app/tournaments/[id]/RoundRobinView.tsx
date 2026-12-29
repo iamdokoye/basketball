@@ -1,6 +1,6 @@
 import { SectionHeader } from "@/app/components/PageHeader";
-import { isOpen, type TournamentMatch } from "@/lib/tournaments";
-import { MatchCard, MatchList, Table, type EventData } from "./parts";
+import { isPlayable, type TournamentMatch } from "@/lib/tournaments";
+import { MatchCard, MatchList, progress, Table, type EventData } from "./parts";
 
 /** Round robin: how far along it is, the table, every fixture by round, and the final. */
 export function RoundRobinView({ d }: { d: EventData }) {
@@ -8,13 +8,14 @@ export function RoundRobinView({ d }: { d: EventData }) {
   const league = t.matches.filter((m) => !m.isChampionship);
   const final = t.matches.find((m) => m.isChampionship)!;
   const played = league.filter((m) => m.winnerTeamId).length;
+  const open = (m: TournamentMatch) => isPlayable(t, m) || Boolean(progress(d, m).live);
   const allPlayed = played === league.length;
   // A game that is on comes first, otherwise the next fixture. Any fixture can be started from the list.
   const next = allPlayed
-    ? isOpen(final)
+    ? open(final)
       ? final
       : undefined
-    : (league.find((m) => isOpen(m) && m.gameId) ?? league.find(isOpen));
+    : (league.find((m) => open(m) && m.gameId) ?? league.find(open));
 
   const rounds = new Map<number, TournamentMatch[]>();
   for (const m of league) rounds.set(m.round ?? 1, [...(rounds.get(m.round ?? 1) ?? []), m]);
@@ -24,7 +25,7 @@ export function RoundRobinView({ d }: { d: EventData }) {
       <div className="space-y-2 px-1">
         <div className="flex justify-between text-sm font-semibold">
           <span>
-            {t.championTeamId ? "All games played" : allPlayed ? "League done. The final is next" : "League stage"}
+            {t.stopped ? "Stopped early" : t.championTeamId ? "All games played" : allPlayed ? "League done. The final is next" : "League stage"}
           </span>
           <span className="tabular text-muted">
             {played} of {league.length}
@@ -62,7 +63,9 @@ export function RoundRobinView({ d }: { d: EventData }) {
             <MatchList d={d} matches={[final]} />
           ) : (
             <p className="glass-1 rounded-2xl p-4 text-sm text-muted">
-              First against second in the table, once every league game is played.
+              {t.stopped
+                ? "Not played: the tournament was stopped early."
+                : "First against second in the table, once every league game is played."}
             </p>
           )}
         </div>

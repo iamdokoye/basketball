@@ -49,6 +49,8 @@ export type TournamentMatch = {
   isChampionship: boolean;
   /** The scored game this result comes from. Set as soon as the game starts. */
   gameId?: number;
+  /** Games that ended level and were played again. */
+  replayedGameIds?: number[];
   /** The game's Team A is this match's team B (only for a game that was linked afterwards). */
   swapped?: boolean;
   /** Won because the other squad couldn't play. Doesn't count toward points. */
@@ -82,6 +84,8 @@ export type TournamentState = {
   currentKingTeamId?: string;
   kingStreak?: number;
   championTeamId?: string;
+  /** Stopped before it was won: the squad in front was given it. */
+  stopped?: { teamId: string; at: string };
   createdAt: string;
 };
 
@@ -220,7 +224,7 @@ function settleKing(s: TournamentState): TournamentState {
   const decided = matches.every((m) => m.winnerTeamId);
   const crowned = decided && streak >= CROWN_AT;
 
-  if (decided && !crowned && s.teams.length >= 2) {
+  if (decided && !crowned && !s.stopped && s.teams.length >= 2) {
     const pair = last
       ? [
           king!,
@@ -276,8 +280,54 @@ export function settle(state: TournamentState): TournamentState {
       : state.format === "round_robin"
         ? settleRoundRobin(state)
         : settleKnockout(state);
-  return { ...next, status: next.championTeamId ? "finished" : "active" };
+  if (next.championTeamId) return { ...next, stopped: undefined, status: "finished" };
+  if (next.stopped) {
+    // A game corrected after the stop can put someone else in front.
+    const front = leaders(next);
+    const chosen = front.find((t) => t.id === next.stopped!.teamId) ?? front[0];
+    if (chosen) return { ...next, championTeamId: chosen.id, status: "finished" };
+    // Its only results are gone, so there is nobody to give it to: play carries on.
+    return settle({ ...next, stopped: undefined });
+  }
+  return { ...next, status: "active" };
 }
+
+/**
+ * Who takes it if the tournament stops now: the squad holding the court, top of the table, or in a
+ * knockout the best record among squads still in. More than one only when they can't be separated on
+ * wins, point difference or points scored. Empty before the first result.
+ */
+export function leaders(s: TournamentState): TournamentTeam[] {
+  const decided = s.matches.filter((m) => m.winnerTeamId);
+  if (decided.length === 0) return [];
+  if (s.format === "king_of_court") return s.teams.filter((t) => t.id === s.currentKingTeamId);
+  const out = new Set(s.format === "single_elimination" ? decided.map(loserOf) : []);
+  const table = computeStandings(s).filter((r) => !out.has(r.team.id));
+  const top = table[0];
+  return table
+    .filter((r) => r.wins === top.wins && r.diff === top.diff && r.pointsFor === top.pointsFor)
+    .map((r) => r.team);
+}
+
+/** Matches whose game is linked but has no result: being played now, or ended level. */
+export const pendingGames = (s: TournamentState) =>
+  s.matches.flatMap((m) => (m.gameId && !m.winnerTeamId ? [m.gameId] : []));
+
+/** Ends the tournament early in favour of a squad that is in front. Null if it isn't. */
+export function stopTournament(s: TournamentState, teamId: string): TournamentState | null {
+  if (s.championTeamId || !leaders(s).some((t) => t.id === teamId)) return null;
+  return settle({ ...s, stopped: { teamId, at: new Date().toISOString() } });
+}
+
+/** Carries on with a tournament that was stopped. */
+export function resumeTournament(s: TournamentState): TournamentState {
+  return settle({ ...s, stopped: undefined });
+}
+
+/** Every game played for this tournament, replays included. */
+export const gamesOf = (s: TournamentState): number[] => [
+  ...new Set(s.matches.flatMap((m) => [...(m.replayedGameIds ?? []), ...(m.gameId ? [m.gameId] : [])])),
+];
 
 function patchMatch(
   state: TournamentState,
@@ -294,7 +344,15 @@ const NO_RESULT = { scoreA: null, scoreB: null, winnerTeamId: null, walkover: un
 
 /** Ties a match to the game scoring it. `swapped` when the game's Team A is the match's team B. */
 export function linkGame(state: TournamentState, matchId: string, gameId: number, swapped = false) {
-  return patchMatch(state, matchId, { ...NO_RESULT, gameId, swapped: swapped || undefined });
+  const old = state.matches.find((m) => m.id === matchId);
+  return patchMatch(state, matchId, {
+    ...NO_RESULT,
+    gameId,
+    swapped: swapped || undefined,
+    ...(old?.gameId && old.gameId !== gameId
+      ? { replayedGameIds: [...(old.replayedGameIds ?? []), old.gameId] }
+      : {}),
+  });
 }
 
 /**
@@ -321,7 +379,15 @@ export function applyGameScore(
 /** The game was deleted: the match goes back to unplayed. */
 export function unlinkGame(state: TournamentState, gameId: number): TournamentState {
   const m = state.matches.find((x) => x.gameId === gameId);
-  return m ? patchMatch(state, m.id, { ...NO_RESULT, gameId: undefined, swapped: undefined }) : state;
+  if (m) return patchMatch(state, m.id, { ...NO_RESULT, gameId: undefined, swapped: undefined });
+  return {
+    ...state,
+    matches: state.matches.map((x) =>
+      x.replayedGameIds?.includes(gameId)
+        ? { ...x, replayedGameIds: x.replayedGameIds.filter((id) => id !== gameId) }
+        : x,
+    ),
+  };
 }
 
 /** Gives the match to one squad because the other can't play. */
@@ -345,6 +411,9 @@ export const teamById = (s: TournamentState, id: string | null | undefined) =>
 
 /** Both squads are known and it hasn't been decided. */
 export const isOpen = (m: TournamentMatch) => Boolean(m.teamAId && m.teamBId && !m.winnerTeamId);
+
+/** It can be started or settled now: still open, and the tournament hasn't been stopped. */
+export const isPlayable = (s: TournamentState, m: TournamentMatch) => !s.stopped && isOpen(m);
 
 /** King of the Court: who is waiting, in the order they come on. */
 export function kingQueue(s: TournamentState): TournamentTeam[] {

@@ -25,7 +25,7 @@ import {
   type Totals,
 } from "./import";
 import { deleteGameSummary, invalidateGamesCache } from "./queries";
-import { isOpen, linkGame } from "./tournaments";
+import { isPlayable, linkGame } from "./tournaments";
 import { getTournament, syncTournamentGame, updateTournament } from "./tournamentStore";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -398,7 +398,7 @@ export async function createGame(input: {
   if (input.match) {
     const t = await getTournament(String(input.match.tournamentId));
     const m = t?.matches.find((x) => x.id === input.match!.matchId);
-    if (!m || !isOpen(m)) return fail("This match has already been played.");
+    if (!t || !m || !isPlayable(t, m)) return fail("This match can't be started any more.");
     previousGameId = m.gameId;
     if (previousGameId) {
       const { data: g } = await db()
@@ -456,12 +456,12 @@ export async function createGame(input: {
     const { tournamentId, matchId } = input.match;
     const linked = await updateTournament(tournamentId, (t) => {
       const m = t.matches.find((x) => x.id === matchId);
-      return m && isOpen(m) && m.gameId === previousGameId ? linkGame(t, matchId, gameId) : null;
+      return m && isPlayable(t, m) && m.gameId === previousGameId ? linkGame(t, matchId, gameId) : null;
     });
     if (!linked) {
       // Better no game than one whose result would never reach the tournament.
       await db().from("games").delete().eq("id", gameId);
-      return fail("Someone else just started this match. Go back to the tournament to join it.");
+      return fail("This match just changed on another phone. Go back to the tournament and try again.");
     }
   }
   revalidatePath("/", "layout");

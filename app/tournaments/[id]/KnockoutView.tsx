@@ -1,10 +1,10 @@
 import { SectionHeader } from "@/app/components/PageHeader";
-import { isOpen } from "@/lib/tournaments";
-import { MatchCard, MatchList, type EventData } from "./parts";
+import { isPlayable } from "@/lib/tournaments";
+import { MatchCard, MatchList, progress, type EventData } from "./parts";
 
 /** Knockout: the next game, then the bracket in playing order. */
 export function KnockoutView({ d }: { d: EventData }) {
-  const open = d.t.matches.filter(isOpen);
+  const open = d.t.matches.filter((m) => isPlayable(d.t, m) || progress(d, m).live);
   const next = open.find((m) => m.gameId) ?? open[0];
   return (
     <>

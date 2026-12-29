@@ -1,12 +1,13 @@
 import { SectionHeader } from "@/app/components/PageHeader";
 import { CROWN_AT, kingQueue, teamById } from "@/lib/tournaments";
-import { MatchCard, MatchList, squadLine, Table, type EventData } from "./parts";
+import { MatchCard, MatchList, progress, squadLine, Table, type EventData } from "./parts";
 
 /** King of the Court: who holds it, the game on now, and who is waiting. */
 export function KingView({ d }: { d: EventData }) {
   const { t } = d;
   const king = teamById(t, t.currentKingTeamId);
-  const now = t.matches.find((m) => !m.winnerTeamId);
+  // Once stopped, only a game reopened to fix something still shows here.
+  const now = t.matches.find((m) => !m.winnerTeamId && (!t.stopped || progress(d, m).live));
   const done = t.matches.filter((m) => m.winnerTeamId).reverse();
   const queue = kingQueue(t);
   const streak = t.kingStreak ?? 0;
@@ -40,7 +41,7 @@ export function KingView({ d }: { d: EventData }) {
 
       {now && <MatchCard d={d} m={now} title={now.gameId ? now.label : `Next: ${now.label}`} />}
 
-      {!t.championTeamId && queue.length > 0 && (
+      {!t.championTeamId && !t.stopped && queue.length > 0 && (
         <section className="space-y-3">
           <SectionHeader title="Waiting" />
           <ol className="glass-1 divide-y divide-black/[0.06] rounded-2xl px-4">

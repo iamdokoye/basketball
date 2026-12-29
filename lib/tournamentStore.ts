@@ -84,14 +84,13 @@ export async function updateTournament(
  */
 export async function syncTournamentGame(gameId: number): Promise<void> {
   try {
-    const { data } = await db()
-      .from("tournaments")
-      .select("id")
-      .contains("state", { matches: [{ gameId }] })
-      .limit(1)
-      .maybeSingle();
-    if (!data) return;
+    const find = (match: object) =>
+      db().from("tournaments").select("id").contains("state", { matches: [match] }).limit(1).maybeSingle();
     const game = (await loadGames(gameId))[0];
+    let { data } = await find({ gameId });
+    // A deleted game may be one that ended level and was played again.
+    if (!data && !game) ({ data } = await find({ replayedGameIds: [gameId] }));
+    if (!data) return;
     await updateTournament(String(data.id), (t) =>
       game
         ? applyGameScore(t, gameId, game.status === "final" ? game.score : null)

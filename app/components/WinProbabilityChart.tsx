@@ -162,7 +162,7 @@ export function WinProbabilityChart({
                 r="11"
                 fill="#f43f5e"
                 opacity="0.3"
-                className="animate-ping"
+                className="svg-ping"
               />
               <circle
                 cx={daggerX}

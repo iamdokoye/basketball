@@ -197,6 +197,8 @@ After a game session, every stat leader gets a trading card with a title, and th
   - **King of the Court:** the winner stays on and plays whoever has waited longest. Three wins in a row takes the crown. The page shows who holds the court, the game on now and who is waiting.
   - **Round robin:** its own flow for 3 to 6 squads. Every squad plays every other once, in rounds that spread out the rest. Any fixture can be started from the list. The table updates after each game, and once the league is done the top two meet in the final (wins, then point difference, then points scored).
   - **Knockout:** 2 to 6 squads. The first squads listed get the byes.
+  - **Stopping early:** when nobody has won and no game is on, "Stop tournament" gives it to the squad in front by technicality: whoever holds the court, leads the table, or has the best record of the squads still in a knockout. If squads are exactly level, you pick. A game that is on has to be finished or ended early first. "Resume tournament" takes it back.
+  - **Deleting:** deletes the tournament's games too, with their stats. Admin only once it has games.
   - **When a game wasn't started from the event:** a finished game between the same two squads that day is offered as "Already played?". If a squad can't play, give the other one the win (a walkover, with no points added to the table).
   - **One-time SQL:** run `supabase/migrations/20261114000001_tournaments.sql` in the Supabase SQL Editor.
 

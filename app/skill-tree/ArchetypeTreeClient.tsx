@@ -1336,7 +1336,7 @@ function GraphicalTreeCanvas({
                               stroke="#ea580c"
                               strokeWidth={1.5}
                               opacity={0.8}
-                              className="animate-ping"
+                              className="svg-ping"
                             />
                           )}
 

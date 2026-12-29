@@ -209,6 +209,24 @@ body {
   animation: sheet-up 180ms ease-out;
 }
 
+/*
+ * A ring that pulses around a dot inside an SVG. Tailwind's animate-ping can't be used there: SVG
+ * shapes scale from the corner of the whole drawing, so the ring flies across it.
+ */
+@keyframes svg-ping {
+  75%,
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+.svg-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+  animation: svg-ping 1.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
 @keyframes pop {
   0% {
     transform: scale(1);
@@ -226,7 +244,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .sheet-up,
-  .pop {
+  .pop,
+  .svg-ping {
     animation: none;
   }
 }

@@ -4,7 +4,7 @@ import { getAccess } from "@/lib/access";
 import { computePlayerAttributeProfiles } from "@/lib/attributes";
 import { playerStrengths } from "@/lib/balance";
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
-import { isOpen, teamById } from "@/lib/tournaments";
+import { isPlayable, teamById } from "@/lib/tournaments";
 import { getTournament } from "@/lib/tournamentStore";
 import { MatchGameForm } from "./MatchGameForm";
 import NewGameForm from "./NewGameForm";
@@ -50,7 +50,7 @@ export default async function NewGamePage({
     const m = t?.matches.find((x) => x.id === params.match);
     const a = t && teamById(t, m?.teamAId);
     const b = t && teamById(t, m?.teamBId);
-    if (!t || !m || !a || !b || !isOpen(m)) redirect(t ? `/tournaments/${t.id}` : "/tournaments");
+    if (!t || !m || !a || !b || !isPlayable(t, m)) redirect(t ? `/tournaments/${t.id}` : "/tournaments");
     const names = new Map((await listPlayers()).map((p) => [p.id, p.name]));
     const squad = (s: typeof a) => ({
       name: s.name,

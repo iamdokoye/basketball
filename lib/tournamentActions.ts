@@ -3,17 +3,21 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getAccess } from "./access";
-import { listPlayers, loadGames } from "./queries";
+import { invalidateGamesCache, listPlayers, loadGames } from "./queries";
 import { db } from "./supabase";
 import {
   applyGameScore,
   clearWalkover,
   createTournament,
   FORMATS,
+  gamesOf,
   giveWalkover,
-  isOpen,
+  isPlayable,
   linkGame,
   MAX_TEAMS,
+  pendingGames,
+  resumeTournament,
+  stopTournament,
   type TournamentFormat,
 } from "./tournaments";
 import { gameFits, getTournament, tournamentForGame, updateTournament } from "./tournamentStore";
@@ -21,7 +25,7 @@ import { gameFits, getTournament, tournamentForGame, updateTournament } from "./
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 const fail = (error: string): ActionResult => ({ ok: false, error });
-const STALE = "This match has changed. Refresh and try again.";
+const STALE = "The tournament has changed. Refresh and try again.";
 
 async function needPlay(): Promise<ActionResult | null> {
   const a = await getAccess();
@@ -78,17 +82,55 @@ export async function startTournament(input: {
   redirect(`/tournaments/${t.id}`);
 }
 
-/** Deletes a tournament. Its scored games stay in Results. A finished one can only be deleted by the admin. */
-export async function deleteTournament(id: string): Promise<ActionResult> {
+/**
+ * Deletes a tournament and every game played for it, with their stats. `gameCount` is how many games
+ * the person was told about, so one started since then isn't deleted unseen. Deleting a game is the
+ * admin's call, so only a tournament with no games can be deleted by anyone else.
+ */
+export async function deleteTournament(id: string, gameCount: number): Promise<ActionResult> {
   const access = await getAccess();
   const t = await getTournament(id);
   if (!t) return fail("That tournament is already gone.");
-  if (!access.isAdmin && (t.status === "finished" || !access.canPlay))
-    return fail("Only the admin can delete this right now.");
+  const games = gamesOf(t);
+  if (!access.isAdmin && (games.length > 0 || !access.canPlay))
+    return fail("Only the admin can delete a tournament that has games.");
+  if (games.length !== gameCount) return fail("Its games have changed. Refresh and try again.");
+
+  // Games first: if that fails the tournament is still here to try again. Their plays, line-ups and
+  // saved stats go with them.
+  if (games.length > 0) {
+    const { error } = await db().from("games").delete().in("id", games);
+    if (error) return fail("Couldn't delete its games. Try again.");
+    invalidateGamesCache();
+  }
   const { error } = await db().from("tournaments").delete().eq("id", id);
   if (error) return fail("Couldn't delete the tournament. Try again.");
-  revalidatePath("/tournaments");
+  revalidatePath("/", "layout");
   redirect("/tournaments");
+}
+
+/** Stops a tournament that nobody has won: a squad in front takes it. Not while a game is on. */
+export async function endTournamentEarly(id: string, teamId: string): Promise<ActionResult> {
+  const denied = await needPlay();
+  if (denied) return denied;
+  const t = await getTournament(id);
+  if (!t) return fail(STALE);
+  const pending = pendingGames(t);
+  for (const gameId of pending) {
+    if ((await loadGames(gameId))[0]?.status === "live")
+      return fail("A game is still on. Finish it or end it early first.");
+  }
+  return change(id, (now) =>
+    // A game started since the check above
+    pendingGames(now).every((g) => pending.includes(g)) ? stopTournament(now, teamId) : null,
+  );
+}
+
+/** Carries on with a tournament that was stopped early. */
+export async function carryOnTournament(id: string): Promise<ActionResult> {
+  const denied = await needPlay();
+  if (denied) return denied;
+  return change(id, (t) => (t.stopped ? resumeTournament(t) : null));
 }
 
 async function change(
@@ -108,7 +150,7 @@ export async function awardWalkover(id: string, matchId: string, teamId: string)
   if (denied) return denied;
   return change(id, (t) => {
     const m = t.matches.find((x) => x.id === matchId);
-    return m && isOpen(m) && !m.gameId && [m.teamAId, m.teamBId].includes(teamId)
+    return m && isPlayable(t, m) && !m.gameId && [m.teamAId, m.teamBId].includes(teamId)
       ? giveWalkover(t, matchId, teamId)
       : null;
   });
@@ -121,7 +163,7 @@ export async function undoWalkover(id: string, matchId: string): Promise<ActionR
   return change(id, (t) => {
     const at = t.matches.findIndex((x) => x.id === matchId);
     const later = t.matches.slice(at + 1).some((x) => x.gameId || x.winnerTeamId);
-    if (!t.matches[at]?.walkover || (t.format !== "round_robin" && later)) return null;
+    if (t.stopped || !t.matches[at]?.walkover || (t.format !== "round_robin" && later)) return null;
     if (t.matches.some((x) => x.isChampionship && x.id !== matchId && (x.gameId || x.winnerTeamId)))
       return null;
     return clearWalkover(t, matchId);
@@ -139,7 +181,7 @@ export async function takePlayedGame(id: string, matchId: string, gameId: number
     const m = t.matches.find((x) => x.id === matchId);
     const a = t.teams.find((x) => x.id === m?.teamAId);
     const b = t.teams.find((x) => x.id === m?.teamBId);
-    if (!m || !a || !b || !isOpen(m) || m.gameId || t.matches.some((x) => x.gameId === gameId))
+    if (!m || !a || !b || !isPlayable(t, m) || m.gameId || t.matches.some((x) => x.gameId === gameId))
       return null;
     const fit = gameFits(game, a, b);
     return fit

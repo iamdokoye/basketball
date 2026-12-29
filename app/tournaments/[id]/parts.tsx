@@ -3,7 +3,7 @@ import { shortName } from "@/app/components/Avatar";
 import type { Game } from "@/lib/queries";
 import {
   computeStandings,
-  isOpen,
+  isPlayable,
   teamById,
   type TournamentMatch,
   type TournamentState,
@@ -28,7 +28,7 @@ const startHref = (t: TournamentState, m: TournamentMatch) =>
   `/games/new?${new URLSearchParams({ event: t.id, match: m.id })}`;
 
 /** The state of a match that has no result yet. */
-function progress(d: EventData, m: TournamentMatch) {
+export function progress(d: EventData, m: TournamentMatch) {
   const game = m.gameId ? d.games.get(m.gameId) : undefined;
   const live = game?.status === "live" ? game : undefined;
   return { live, level: Boolean(game && !live) };
@@ -45,7 +45,7 @@ function MatchButton({ d, m, small = false }: { d: EventData; m: TournamentMatch
         {small ? "Open" : "Open live game"}
       </Link>
     );
-  if (!d.canPlay || !isOpen(m)) return null;
+  if (!d.canPlay || !isPlayable(d.t, m)) return null;
   return (
     <Link href={startHref(d.t, m)} className={`${cls} bg-ink text-paper`}>
       {level ? "Play again" : small ? "Start" : "Start this game"}
@@ -96,7 +96,7 @@ export function MatchCard({ d, m, title }: { d: EventData; m: TournamentMatch; t
         </p>
       )}
       <MatchButton d={d} m={m} />
-      {d.canPlay && !m.gameId && (
+      {d.canPlay && !d.t.stopped && !m.gameId && (
         <MatchOptions
           tournamentId={d.t.id}
           matchId={m.id}
@@ -161,7 +161,8 @@ export function MatchRow({ d, m }: { d: EventData; m: TournamentMatch }) {
           {body}
           {m.winnerTeamId ? (
             m.walkover &&
-            d.canPlay && <MatchOptions tournamentId={d.t.id} matchId={m.id} teams={[]} played={[]} undo />
+            d.canPlay &&
+            !d.t.stopped && <MatchOptions tournamentId={d.t.id} matchId={m.id} teams={[]} played={[]} undo />
           ) : (
             <MatchButton d={d} m={m} small />
           )}
