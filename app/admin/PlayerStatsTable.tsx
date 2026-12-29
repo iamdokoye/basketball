@@ -80,6 +80,13 @@ function attrTone(v: number): string {
   return "text-ink font-semibold";
 }
 
+function ratingTone(v: number): string {
+  if (v >= 7.8) return "text-win font-extrabold";
+  if (v >= 7.0) return "text-court-ink font-bold";
+  if (v < 6.4) return "text-loss/80 font-semibold";
+  return "text-ink font-bold";
+}
+
 function SortHeader({
   col,
   label,
@@ -421,13 +428,19 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
                   )}
                 </td>
                 <td className="tabular px-2 py-2.5 text-right text-muted">{r.gp}</td>
-                <td className="tabular px-2 py-2.5 text-right font-bold text-court-ink">
+                <td
+                  className={`tabular px-2 py-2.5 text-right ${
+                    r.gp > 0 ? ratingTone(r.rating) : "text-muted"
+                  }`}
+                >
                   {r.gp > 0 ? r.rating.toFixed(1) : "–"}
                 </td>
 
                 {tab === "scouting" ? (
                   <>
-                    <td className="tabular px-2 py-2.5 text-right font-extrabold text-ink">
+                    <td
+                      className={`tabular px-2 py-2.5 text-right ${ratingTone(r.strength)}`}
+                    >
                       {r.strength.toFixed(2)}
                     </td>
                     <td className="tabular whitespace-nowrap px-2 py-2.5 text-right text-muted">

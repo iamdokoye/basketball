@@ -8,18 +8,20 @@ import { RATING, averageRating } from "./rating";
 
 /** Games' worth of "average player" each person starts with when no scouting profile is available. */
 const PRIOR_GAMES = 3;
-/** Lighter performance prior when scouting profiles already anchor low-GP players. */
-const SCOUT_PERF_PRIOR = 1.5;
-/** Games at which box-score performance reaches half of its max 78% share next to scouting attributes. */
-const SCOUT_BLEND_GAMES = 3;
+/** Lighter rating prior when scouting profiles already anchor low-GP players. */
+const SCOUT_RATING_PRIOR = 2;
+/** Win-rate prior so 1-game luck (1-0 or 0-1) doesn't swing strength above established players. */
+const SCOUT_WIN_PRIOR = 6;
+/** Games at which box-score performance reaches half of its max 82% share next to scouting attributes. */
+const SCOUT_BLEND_GAMES = 4;
 /** How much win rate counts next to rating (rating points, out of 10, per 100% win rate swing). */
-const WIN_WEIGHT = 2;
+const WIN_WEIGHT = 1.2;
 
 /**
  * Computes each player's balancing strength.
  * When `profiles` are provided, blends actual game rating + win rate with the player's physical
- * & skill scouting profile (100% scouting at 0 GP, smoothly blending up to 78% game performance
- * / 22% scouting for veterans). Without `profiles`, falls back to shrunk rating + win rate.
+ * & skill scouting profile (centered on league meanRating so RTG and STR stay on the same scale,
+ * blending up to 82% game performance / 18% scouting for veterans).
  */
 export function playerStrengths(
   career: CareerLine[],
@@ -31,26 +33,30 @@ export function playerStrengths(
     ? ratings.reduce((a, b) => a + b, 0) / ratings.length
     : RATING.base;
 
-  const prior = profiles ? SCOUT_PERF_PRIOR : PRIOR_GAMES;
+  const rPrior = profiles ? SCOUT_RATING_PRIOR : PRIOR_GAMES;
+  const wPrior = profiles ? SCOUT_WIN_PRIOR : PRIOR_GAMES;
+  const winWeight = profiles ? WIN_WEIGHT : 2;
   const out = new Map<number, number>();
   for (const c of career) {
     const rating = c.gp > 0 ? averageRating(c.ratingSum, c.ratingW) : meanRating;
     const shrunkRating =
-      (c.gp * rating + prior * meanRating) / (c.gp + prior);
+      (c.gp * rating + rPrior * meanRating) / (c.gp + rPrior);
     const decided = c.wins + c.losses;
-    const shrunkWin = (c.wins + prior * 0.5) / (decided + prior);
-    const perfStrength = shrunkRating + WIN_WEIGHT * (shrunkWin - 0.5);
+    const shrunkWin = (c.wins + wPrior * 0.5) / (decided + wPrior);
+    const perfStrength = shrunkRating + winWeight * (shrunkWin - 0.5);
 
     const profile = profiles?.get(c.playerId);
     if (!profile) {
       out.set(c.playerId, perfStrength);
       continue;
     }
+    const scoutCentered =
+      meanRating + (profile.scoutingScore - RATING.base) * 0.75;
     const perfWeight =
-      c.gp > 0 ? (c.gp / (c.gp + SCOUT_BLEND_GAMES)) * 0.78 : 0;
+      c.gp > 0 ? (c.gp / (c.gp + SCOUT_BLEND_GAMES)) * 0.82 : 0;
     out.set(
       c.playerId,
-      perfWeight * perfStrength + (1 - perfWeight) * profile.scoutingScore,
+      perfWeight * perfStrength + (1 - perfWeight) * scoutCentered,
     );
   }
   return out;

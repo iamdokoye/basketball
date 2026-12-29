@@ -1,5 +1,6 @@
 import type { Game, Player } from "./queries";
 import { gameContext, lengthScale, played } from "./rating";
+import { zoneRecordsFromGames } from "./shotZones";
 
 export const ATTRIBUTE_KEYS = [
   "longRange",
@@ -228,6 +229,28 @@ export function computePlayerAttributeProfiles(
 
   const accById = new Map<number, Acc>(players.map((p) => [p.id, empty()]));
 
+  // Aggregate real court-zone tags (paint, mid_left, mid_right) when logged.
+  const zoneByPlayer = new Map<
+    number,
+    { paintM: number; paintA: number; midM: number; midA: number }
+  >();
+  for (const zr of zoneRecordsFromGames(games)) {
+    const z = zoneByPlayer.get(zr.playerId) ?? {
+      paintM: 0,
+      paintA: 0,
+      midM: 0,
+      midA: 0,
+    };
+    if (zr.zone === "paint") {
+      z.paintA++;
+      if (zr.made) z.paintM++;
+    } else if (zr.zone === "mid_left" || zr.zone === "mid_right") {
+      z.midA++;
+      if (zr.made) z.midM++;
+    }
+    zoneByPlayer.set(zr.playerId, z);
+  }
+
   for (const g of games) {
     if (g.status !== "final") continue;
     const ctx = gameContext(g.lines, g.target, g);
@@ -263,8 +286,6 @@ export function computePlayerAttributeProfiles(
   }
 
   // League baselines across all finalized games (with safe defaults when 0 games exist).
-  let tot2m = 0;
-  let tot2a = 0;
   let totFtm = 0;
   let totFta = 0;
   let totW = 0;
@@ -283,8 +304,6 @@ export function computePlayerAttributeProfiles(
   let totPm = 0;
 
   for (const a of accById.values()) {
-    tot2m += a.fg2m;
-    tot2a += a.fg2a;
     totFtm += a.ftm;
     totFta += a.fta;
     totW += a.sW;
@@ -304,7 +323,7 @@ export function computePlayerAttributeProfiles(
   }
 
   const lg = {
-    fg2Pct: tot2a > 0 ? tot2m / tot2a : 0.48,
+    fg2Pct: 0.44, // median pickup 2PT finishing baseline (not inflated by top rim finishers)
     fg3Pct: 0.28,
     ftPct: totFta > 0 ? totFtm / totFta : 0.5,
     pts: totW > 0 ? totPts / totW : 5.5,
@@ -342,12 +361,12 @@ export function computePlayerAttributeProfiles(
         jump: BASELINE,
       };
     } else {
-      const s3Pct = (a.fg3m + 20 * lg.fg3Pct) / (a.fg3a + 20);
+      const s3Pct = (a.fg3m + 28 * lg.fg3Pct) / (a.fg3a + 28);
       const s2Pct = (a.fg2m + 20 * lg.fg2Pct) / (a.fg2a + 20);
       const sFtPct = (a.ftm + 10 * lg.ftPct) / (a.fta + 10);
 
-      const fg3mRate = (a.sFg3m + PRIOR_GAMES * lg.fg3m) / (w + PRIOR_GAMES);
-      const fg2mRate = (a.sFg2m + PRIOR_GAMES * lg.fg2m) / (w + PRIOR_GAMES);
+      const fg3mRate = (a.sFg3m + 8 * lg.fg3m) / (w + 8);
+      const fg2mRate = (a.sFg2m + 6 * lg.fg2m) / (w + 6);
       const ftaRate = (a.sFta + PRIOR_GAMES * lg.fta) / (w + PRIOR_GAMES);
       const ptsRate = (a.sPts + PRIOR_GAMES * lg.pts) / (w + PRIOR_GAMES);
       const orebRate = (a.sOreb + PRIOR_GAMES * lg.oreb) / (w + PRIOR_GAMES);
@@ -363,31 +382,48 @@ export function computePlayerAttributeProfiles(
       // Height adjustment for Jump when height is known (shorter players blocking/rebounding get a boost).
       const heightOffset = p.heightCm ? clamp((180 - p.heightCm) * 0.04, -0.8, 0.8) : 0;
 
+      // Proven non-3PT shooters (<= 2 attempts over 5+ games) drop below volume 3PT shooters.
+      const non3ShooterPenalty =
+        a.fg3a <= 2 && a.gp >= 5 ? -Math.min(0.8, (a.gp - 3) * 0.08) : 0;
+
+      const z = zoneByPlayer.get(p.id);
+      const touchMid =
+        BASELINE +
+        (s3Pct - lg.fg3Pct) * 11 +
+        (sFtPct - lg.ftPct) * 5 +
+        (s2Pct - lg.fg2Pct) * 2.5;
+      const midRangeVal =
+        z && z.midA >= 4
+          ? (BASELINE + ((z.midM + 10 * 0.4) / (z.midA + 10) - 0.4) * 16) * 0.7 +
+            touchMid * 0.3
+          : touchMid;
+
+      const baseLayups =
+        BASELINE +
+        (s2Pct - lg.fg2Pct) * 11 +
+        (fg2mRate - lg.fg2m) * 0.45 +
+        (ftaRate - lg.fta) * 0.35 +
+        (orebRate - lg.oreb) * 0.4;
+      const layupsVal =
+        z && z.paintA >= 4
+          ? baseLayups * 0.65 +
+            (BASELINE + ((z.paintM + 12 * 0.58) / (z.paintA + 12) - 0.58) * 14) *
+              0.35
+          : baseLayups;
+
       derived = {
         longRange: round1(
-          clamp(BASELINE + (s3Pct - lg.fg3Pct) * 16 + (fg3mRate - lg.fg3m) * 1.4, 1, 10),
-        ),
-        midRange: round1(
           clamp(
             BASELINE +
-              (s2Pct - lg.fg2Pct) * 7 +
-              (s3Pct - lg.fg3Pct) * 7 +
-              (sFtPct - lg.ftPct) * 4,
+              (s3Pct - lg.fg3Pct) * 16 +
+              (fg3mRate - lg.fg3m) * 1.4 +
+              non3ShooterPenalty,
             1,
             10,
           ),
         ),
-        layups: round1(
-          clamp(
-            BASELINE +
-              (s2Pct - lg.fg2Pct) * 12 +
-              (fg2mRate - lg.fg2m) * 0.45 +
-              (ftaRate - lg.fta) * 0.35 +
-              (orebRate - lg.oreb) * 0.4,
-            1,
-            10,
-          ),
-        ),
+        midRange: round1(clamp(midRangeVal, 1, 10)),
+        layups: round1(clamp(layupsVal, 1, 10)),
         handles: round1(
           clamp(
             BASELINE +
@@ -483,9 +519,9 @@ export function computePlayerAttributeProfiles(
       effective.speed * 0.08 +
       effective.jump * 0.06;
 
-    // Map 5.0 skill baseline to 6.5 (the rating baseline) with size bonus.
+    // Map 5.0 skill baseline to 6.5 (the rating baseline) with a gentle size adjustment.
     const scoutingScore =
-      6.5 + (skillComposite - 5.0) * 0.85 + heightBonus * 0.35 + weightBonus * 0.15;
+      6.5 + (skillComposite - 5.0) * 0.85 + heightBonus * 0.18 + weightBonus * 0.08;
 
     const sizeSkill = clamp(5.0 + heightBonus * 1.8 + weightBonus * 0.8, 1, 10);
     const pillars: BalancePillars = {
