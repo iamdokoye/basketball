@@ -17,17 +17,22 @@ import { AwardsCard } from "@/app/components/AwardsCard";
 import { MajorAwardsCard } from "@/app/components/MajorAwardsCard";
 import { AdminDisclaimerBanner } from "@/app/components/AdminDisclaimer";
 import { computeMajorAwards, monthAwards } from "@/lib/awards";
+import { PageHeader } from "@/app/components/PageHeader";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Awards" };
 
 function Rows({
   periods,
   currentKey,
   noun,
+  countWins = false,
 }: {
   periods: Period[];
   currentKey: string;
   noun: string;
+  /** Quarters and years rank on MVP score (rating adjusted for win rate), like their awards cards. */
+  countWins?: boolean;
 }) {
   if (periods.length === 0) {
     return (
@@ -39,7 +44,7 @@ function Rows({
   return (
     <ul className="space-y-2.5">
       {periods.map((p) => {
-        const r = computeMvp(p.games);
+        const r = computeMvp(p.games, { countWins });
         if (!r) return null;
         const w = r.winner;
         return (
@@ -62,10 +67,18 @@ function Rows({
               </div>
               <div className="text-right">
                 <div className="tabular text-xl font-extrabold leading-6 text-court-ink">
-                  {w.rating.toFixed(1)}
-                  <span className="text-xs font-bold text-muted">/10</span>
+                  {countWins ? (
+                    w.score.toFixed(2)
+                  ) : (
+                    <>
+                      {w.rating.toFixed(1)}
+                      <span className="text-xs font-bold text-muted">/10</span>
+                    </>
+                  )}
                 </div>
-                <div className="label text-[10px] text-muted">rating</div>
+                <div className="label text-[10px] text-muted">
+                  {countWins ? "MVP score" : "rating"}
+                </div>
               </div>
             </Link>
           </li>
@@ -114,31 +127,20 @@ export default async function MvpHistoryPage({
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1 px-1">
-        <Link
-          href="/"
-          className="text-sm font-semibold text-muted hover:underline"
-        >
-          ← Home
-        </Link>
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-          MVPs & awards
-        </h1>
-        <p className="text-sm text-muted">
-          Tournament honors, team awards, quarterly and yearly honors, and
-          weekly MVPs across finished games.
-        </p>
-      </div>
+      <PageHeader
+        title="Awards"
+        description="MVPs and honors for each week, month, quarter and year."
+      />
 
       {/* Period Filter Tabs */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex gap-1">
         {tabs.map((t) => {
           const active = t.id === activeTab;
           return (
             <Link
               key={t.id}
               href={`/mvp?tab=${t.id}`}
-              className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all ${
+              className={`grid h-10 flex-1 place-items-center rounded-full px-2 text-xs font-bold transition-all ${
                 active
                   ? "bg-ink text-paper shadow-sm"
                   : "bg-black/[0.05] text-muted hover:bg-black/[0.08] hover:text-ink"
@@ -153,13 +155,6 @@ export default async function MvpHistoryPage({
       {/* Yearly View */}
       {(activeTab === "yearly" || activeTab === "all") && (
         <section className="space-y-5">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="label text-ink">Yearly awards</h2>
-            <span className="text-xs font-semibold text-muted">
-              Team of Year, All-Star Three, MVP & honors
-            </span>
-          </div>
-
           {years.length === 0 ? (
             <p className="glass-1 rounded-2xl p-6 text-center text-sm text-muted">
               The first yearly awards appear when the year&apos;s finished games
@@ -186,7 +181,7 @@ export default async function MvpHistoryPage({
 
           <div className="space-y-2.5">
             <h3 className="label px-1">MVP by year</h3>
-            <Rows periods={years} currentKey={thisYear} noun="yearly" />
+            <Rows periods={years} currentKey={thisYear} noun="yearly" countWins />
           </div>
         </section>
       )}
@@ -194,13 +189,6 @@ export default async function MvpHistoryPage({
       {/* Quarterly View */}
       {(activeTab === "quarterly" || activeTab === "all") && (
         <section className="space-y-5">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="label text-ink">Quarterly awards</h2>
-            <span className="text-xs font-semibold text-muted">
-              All-Star Three, Best Trio & tournament honors
-            </span>
-          </div>
-
           {quarters.length === 0 ? (
             <p className="glass-1 rounded-2xl p-6 text-center text-sm text-muted">
               The first quarterly awards appear when a quarter has finished
@@ -227,7 +215,7 @@ export default async function MvpHistoryPage({
 
           <div className="space-y-2.5">
             <h3 className="label px-1">MVP by quarter</h3>
-            <Rows periods={quarters} currentKey={thisQuarter} noun="quarterly" />
+            <Rows periods={quarters} currentKey={thisQuarter} noun="quarterly" countWins />
           </div>
         </section>
       )}

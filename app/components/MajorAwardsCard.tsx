@@ -4,6 +4,7 @@ import { Avatar, shortName } from "./Avatar";
 
 const ICONS: Record<string, string> = {
   mvp: "🏆",
+  champion: "🥇",
   all_star_three: "⭐",
   best_trio: "🤝",
   team_of_year: "👑",
@@ -16,6 +17,7 @@ const ICONS: Record<string, string> = {
 };
 
 const NO_WINNER_REASONS: Record<string, string> = {
+  champion: "Not enough games won",
   all_star_three: "Requires at least 3 qualifying players",
   best_trio: "No 3-player squad with qualifying games",
   team_of_year: "Requires finished season games",
@@ -91,7 +93,7 @@ export function MajorAwardsCard({
               <div className="tabular text-xl font-black leading-6 text-court-ink">
                 {mvp.winner.value}
               </div>
-              <div className="label text-[10px] text-muted">rating</div>
+              <div className="label text-[10px] text-muted">MVP score</div>
             </div>
           </Link>
 
@@ -121,7 +123,7 @@ export function MajorAwardsCard({
         </div>
       )}
 
-      {/* Grid of the major awards (All-Star Three, Best Trio, Team of Year, Spectacular, Rookie, DPOY, 6th Man, MIP, Clutch) */}
+      {/* Grid of the major awards (Champion, All-Star Three, Best Trio, Team of Year, Spectacular, Rookie, DPOY, 6th Man, MIP, Clutch) */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {rest.map((a) => {
           const icon = ICONS[a.id] ?? "🏅";

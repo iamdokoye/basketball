@@ -6,10 +6,12 @@ import {
   type AwardId,
 } from "./awards";
 import {
+  aggregatePlayers,
   computeMvp,
   groupByPeriod,
   monthKey,
   quarterKey,
+  rankChampions,
   weekKey,
   yearKey,
 } from "./mvp";
@@ -178,8 +180,8 @@ export function trophyShelf(
     const career = careerTotals(season.games, []);
     const mvp = rankPlayers(career, "rating").rows[0];
     if (mvp?.rank === 1) get(mvp.playerId).seasonMvp++;
-    const champ = rankPlayers(career, "win").rows[0];
-    if (champ?.rank === 1) get(champ.playerId).seasonChampion++;
+    const champ = rankChampions(aggregatePlayers(season.games))[0];
+    if (champ) get(champ.playerId).seasonChampion++;
   }
   return shelf;
 }

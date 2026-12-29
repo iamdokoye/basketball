@@ -5,6 +5,7 @@ import {
   localDate,
   minGamesFor,
   quarterKey,
+  rankChampions,
   type PlayerTotals,
 } from "./mvp";
 import { averageRating, played } from "./rating";
@@ -250,6 +251,7 @@ export function multiWinners(
 
 export type MajorAwardId =
   | "mvp"
+  | "champion"
   | "all_star_three"
   | "best_trio"
   | "team_of_year"
@@ -277,6 +279,10 @@ export const MAJOR_AWARD_TITLES: Record<
   mvp: {
     year: "Most Valuable Player (MVP)",
     quarter: "Most Valuable Player (MVP)",
+  },
+  champion: {
+    year: "Champion of the Year",
+    quarter: "Champion of the Quarter",
   },
   all_star_three: {
     year: "All-Star Three",
@@ -318,7 +324,7 @@ export const MAJOR_AWARD_TITLES: Record<
 
 /**
  * Computes major basketball honors for a quarterly or yearly period:
- * MVP (champion priority), All-Star Three, Team of the Tournament/Year (Best Trio),
+ * MVP (rating plus win rate), Champion (best win rate), All-Star Three, Team of the Tournament/Year (Best Trio),
  * Most Spectacular Player (fan/peer voted), Rookie, DPOY, Sixth Man, MIP, and Clutch.
  */
 export function computeMajorAwards(
@@ -371,26 +377,45 @@ export function computeMajorAwards(
 
   const awards: MajorAward[] = [];
 
-  // 1. Most Valuable Player (MVP) - Traditional Tournament Gold-Medal / Champion Priority
-  const mvp = computeMvp(finals, { championPriority: true });
+  // 1. Most Valuable Player (MVP): rating, nudged by win rate
+  const mvp = computeMvp(finals, { countWins: true });
   awards.push({
     id: "mvp",
     title: MAJOR_AWARD_TITLES.mvp[periodKind],
-    blurb: isYear
-      ? "Best average rating across the year (champion priority)"
-      : "Single most outstanding player of the tournament (champion priority)",
+    blurb: `Best average rating across the ${periodKind}, adjusted for win rate`,
     winner: mvp
       ? {
           playerId: mvp.winner.playerId,
           name: mvp.winner.name,
-          value: `${mvp.winner.rating.toFixed(1)}/10`,
-          detail: `${mvp.winner.wins}-${mvp.winner.losses} in ${mvp.winner.gp} ${mvp.winner.gp === 1 ? "game" : "games"} · ${mvp.winner.pts.toFixed(1)} ppg`,
+          value: mvp.winner.score.toFixed(2),
+          detail: `${mvp.winner.rating.toFixed(1)} rating · ${mvp.winner.wins}-${mvp.winner.losses} in ${mvp.winner.gp} ${mvp.winner.gp === 1 ? "game" : "games"} · ${mvp.winner.pts.toFixed(1)} ppg`,
         }
       : null,
     runnersUp: mvp?.runnersUp.map((r) => ({
       playerId: r.playerId,
       name: r.name,
-      scoreLabel: `${r.rating.toFixed(1)}/10`,
+      scoreLabel: r.score.toFixed(2),
+    })),
+  });
+
+  // Champion: best win rate over the period's games
+  const [champion, ...championRest] = rankChampions(totals);
+  awards.push({
+    id: "champion",
+    title: MAJOR_AWARD_TITLES.champion[periodKind],
+    blurb: `Best win rate across the ${periodKind}`,
+    winner: champion
+      ? {
+          playerId: champion.playerId,
+          name: champion.name,
+          value: `${pct(per(champion.wins, champion.gp))} win rate`,
+          detail: `${champion.wins}-${champion.losses} in ${champion.gp} ${champion.gp === 1 ? "game" : "games"}`,
+        }
+      : null,
+    runnersUp: championRest.slice(0, 2).map((r) => ({
+      playerId: r.playerId,
+      name: r.name,
+      scoreLabel: pct(per(r.wins, r.gp)),
     })),
   });
 

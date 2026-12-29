@@ -22,6 +22,8 @@ export type Candidate = {
   losses: number;
   /** Average Game Score per game. */
   rating: number;
+  /** What the MVP is ranked on: the rating, plus the win-rate adjustment for quarters and years. */
+  score: number;
   /** Per-game averages. */
   pts: number;
   reb: number;
@@ -159,11 +161,6 @@ export function groupByPeriod(
     }));
 }
 
-/**
- * Picks the MVP: the best average Game Score per game. To stop one big night beating a
- * steady player, you need at least half as many games as the busiest player in the period.
- * Ties go to wins, then points, then name.
- */
 export type PlayerTotals = {
   playerId: number;
   name: string;
@@ -217,65 +214,76 @@ export function aggregatePlayers(games: Game[]): PlayerTotals[] {
   return [...acc.values()];
 }
 
-/** Minimum games to be considered for an award: half as many as the busiest player. */
+/** Minimum games to be considered for an award: half as many as the busiest player, so one big night can't beat a steady player. */
 export function minGamesFor(players: PlayerTotals[]): number {
   return Math.ceil(Math.max(0, ...players.map((p) => p.gp)) / 2);
 }
 
+const winRate = (p: { wins: number; gp: number }) => (p.gp ? p.wins / p.gp : 0);
+
+/**
+ * Everyone in the running for champion of these games, best first: win rate, then wins, then
+ * on-court point margin. Teams change every game, so the champion is a player, judged on the whole
+ * period's results, and needs the same minimum games as the MVP.
+ */
+export function rankChampions(players: PlayerTotals[]): PlayerTotals[] {
+  const minGames = minGamesFor(players);
+  return players
+    .filter((p) => p.gp >= minGames && p.wins > 0)
+    .sort(
+      (a, b) =>
+        winRate(b) - winRate(a) ||
+        b.wins - a.wins ||
+        b.total.plusMinus - a.total.plusMinus ||
+        a.name.localeCompare(b.name),
+    );
+}
+
+/**
+ * Picks the MVP. Weeks and months go on average rating alone. With `countWins` (quarters and years,
+ * where there are enough games for a win rate to mean something) the score is rating + (win rate - 50%),
+ * so winning can settle a close race but can't lift a much lower-rated player to the top.
+ */
 export function computeMvp(
   games: Game[],
-  options?: { championPriority?: boolean },
+  options?: { countWins?: boolean },
 ): MvpResult | null {
-  const acc = new Map(aggregatePlayers(games).map((a) => [a.playerId, a]));
-  if (acc.size === 0) return null;
+  const players = aggregatePlayers(games);
+  if (players.length === 0) return null;
 
-  const minGames = minGamesFor([...acc.values()]);
-  const finals = games.filter((g) => g.status === "final");
-  const lastFinal = [...finals].sort((a, b) => a.startMs - b.startMs).at(-1);
-  const champPlayerIds = new Set<number>();
-  if (options?.championPriority && lastFinal && lastFinal.winner) {
-    const winnerTeam = lastFinal.winner;
-    for (const l of lastFinal.lines) {
-      if (l.team === winnerTeam && played(l)) {
-        champPlayerIds.add(l.playerId);
-      }
-    }
-  }
-
-  const candidates: Candidate[] = [...acc.entries()]
-    .filter(([, a]) => a.gp >= minGames)
-    .map(([playerId, a]) => ({
-      playerId,
-      name: a.name,
-      gp: a.gp,
-      wins: a.wins,
-      losses: a.losses,
-      rating: averageRating(a.ratingSum, a.ratingW),
-      pts: a.total.pts / a.gp,
-      reb: a.total.reb / a.gp,
-      ast: a.total.ast / a.gp,
-      stl: a.total.stl / a.gp,
-      blk: a.total.blk / a.gp,
-    }))
-    .sort((a, b) => {
-      if (options?.championPriority && champPlayerIds.size > 0) {
-        const aChamp = champPlayerIds.has(a.playerId) ? 1 : 0;
-        const bChamp = champPlayerIds.has(b.playerId) ? 1 : 0;
-        if (aChamp !== bChamp) return bChamp - aChamp;
-      }
-      return (
-        b.rating - a.rating ||
-        b.wins / b.gp - a.wins / a.gp ||
+  const minGames = minGamesFor(players);
+  const candidates: Candidate[] = players
+    .filter((a) => a.gp >= minGames)
+    .map((a) => {
+      const rating = averageRating(a.ratingSum, a.ratingW);
+      return {
+        playerId: a.playerId,
+        name: a.name,
+        gp: a.gp,
+        wins: a.wins,
+        losses: a.losses,
+        rating,
+        score: options?.countWins ? rating + winRate(a) - 0.5 : rating,
+        pts: a.total.pts / a.gp,
+        reb: a.total.reb / a.gp,
+        ast: a.total.ast / a.gp,
+        stl: a.total.stl / a.gp,
+        blk: a.total.blk / a.gp,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        winRate(b) - winRate(a) ||
         b.pts - a.pts ||
-        a.name.localeCompare(b.name)
-      );
-    });
+        a.name.localeCompare(b.name),
+    );
 
   const [winner, ...rest] = candidates;
   return {
     winner,
     runnersUp: rest.slice(0, 2),
-    games: finals.length,
+    games: games.filter((g) => g.status === "final").length,
   };
 }
 
