@@ -4,7 +4,7 @@ import { POINTS, type GameEvent, type RosterEntry, type Team } from "./stats";
 export type WinProbabilityState = {
   probA: number; // 0 to 100
   probB: number; // 0 to 100
-  probDraw: number; // 0 to 100 (probability of a dead heat, regulation tie, or overtime/deuce)
+  probDraw: number; // 0 to 100 (timed games: chance regulation or this overtime ends tied; always 0 in a target game)
   favored: "A" | "B" | "even";
   leverageIndex: number; // 1.0 = normal, 2.0+ = high leverage clutch moment
   description: string;
@@ -190,9 +190,59 @@ function timedWinProbability({
   };
 }
 
+// ---- Target games: race to the target --------------------------------------
+//
+// Baskets go in one at a time, each equally likely to be either team's and worth 1, 2 or 3 points
+// as above, until a team reaches the target leading by the win-by margin. Working back from every
+// finished score gives the exact chance from any score. The table for one target and margin is kept,
+// so a whole timeline costs one calculation.
+
+/** With win by 2 or more a game can go on past the target; that far past it, call it even. */
+const RACE_OVERTIME = 24;
+const raceTables = new Map<string, Float64Array>();
+
+/** Chance team A wins from every score up to `size` - 1 each, at [a * size + b]. */
+function raceTable(target: number, winBy: number): { table: Float64Array; size: number } {
+  const size = target + (winBy > 1 ? RACE_OVERTIME : 0) + 3;
+  const key = `${target}:${winBy}`;
+  let table = raceTables.get(key);
+  if (!table) {
+    table = new Float64Array(size * size).fill(0.5);
+    for (let a = size - 1; a >= 0; a--) {
+      for (let b = size - 1; b >= 0; b--) {
+        if (a >= target && a - b >= winBy) table[a * size + b] = 1;
+        else if (b >= target && b - a >= winBy) table[a * size + b] = 0;
+        else if (a + 3 < size && b + 3 < size) {
+          let win = 0;
+          for (let pts = 1; pts <= 3; pts++) {
+            win += 0.5 * MAKE_PTS[pts] * (table[(a + pts) * size + b] + table[a * size + b + pts]);
+          }
+          table[a * size + b] = win;
+        }
+      }
+    }
+    if (raceTables.size > 40) raceTables.clear();
+    raceTables.set(key, table);
+  }
+  return { table, size };
+}
+
+/** Chance team A wins from this score, with `nextA` the chance that the next basket is theirs. */
+function raceChance(scoreA: number, scoreB: number, target: number, winBy: number, nextA: number): number {
+  const { table, size } = raceTable(target, winBy);
+  if (Math.max(scoreA, scoreB) + 3 >= size) return 0.5;
+  let win = 0;
+  for (let pts = 1; pts <= 3; pts++) {
+    win +=
+      MAKE_PTS[pts] *
+      (nextA * table[(scoreA + pts) * size + scoreB] + (1 - nextA) * table[scoreA * size + scoreB + pts]);
+  }
+  return win;
+}
+
 /**
  * Computes win probability and draw/overtime probability at any point in a game.
- * Uses a Negative Binomial Markov process for target games, and an exact scoring-race model
+ * Uses a basket-by-basket race to the target for target games, and an exact scoring-race model
  * (compound Poisson, with overtime) for timed quarter games.
  */
 export function calculateWinProbability({
@@ -259,7 +309,7 @@ export function calculateWinProbability({
     });
   }
 
-  // ---- Target score win probability (Markov process) -----------------------
+  // ---- Target score win probability (race to the target) -----------------------
   if (target > 0 && scoreA >= target && scoreA - scoreB >= winBy) {
     return {
       probA: 100,
@@ -281,49 +331,21 @@ export function calculateWinProbability({
     };
   }
 
-  const effectiveTarget = target > 0 ? target : 20;
-  const remA = Math.max(1, effectiveTarget - scoreA);
-  const remB = Math.max(1, effectiveTarget - scoreB);
-
-  // Base probability per possession based on momentum
-  // momentumPctA is 0-100 (50 is neutral)
-  const momentumBias = (momentumPctA - 50) * 0.003; // +/- 0.15 max
-  const pA = Math.min(0.85, Math.max(0.15, 0.5 + momentumBias));
-  const pB = 1 - pA;
-
-  // Probability of each team closing out first
-  // Using ratio of points needed weighted by possession success probability
-  const weightA = Math.pow(pA / remA, 1.4);
-  const weightB = Math.pow(pB / remB, 1.4);
-  const sumWeights = weightA + weightB;
-
-  const rawProbA = weightA / sumWeights;
-  const rawProbB = weightB / sumWeights;
-
-  // Draw / Overtime Tie probability calculation
-  // Draw is highest when:
-  // 1. Current score is tied or very close (|scoreA - scoreB| <= 1)
-  // 2. Both teams are approaching target score (e.g. 18-18 or 19-19 in a game to 20)
-  const scoreDiff = Math.abs(scoreA - scoreB);
-  const closenessFactor = Math.max(0, 1 - scoreDiff / 5); // 1.0 when tied, drops as lead grows
-  const thresholdFactor = Math.min(1, Math.max(scoreA, scoreB) / Math.max(1, target)); // Higher near end of game
-
-  // Peak draw probability reaches ~35-45% when deadlocked at game point (deuce/overtime)
-  let rawDrawProb = (0.15 * closenessFactor) + (0.25 * closenessFactor * thresholdFactor);
-
-  // If already at deuce/tie at target (e.g. 20-20 with winBy=2)
-  if (scoreA >= target - 1 && scoreB >= target - 1 && scoreDiff === 0) {
-    rawDrawProb = 0.40;
-  }
-
-  // Allocate remaining between A and B
-  const nonDraw = 1 - rawDrawProb;
-  const finalProbA = Math.round(rawProbA * nonDraw * 100);
-  const finalProbB = Math.round(rawProbB * nonDraw * 100);
-  const finalProbDraw = Math.max(1, 100 - finalProbA - finalProbB);
+  const goal = target > 0 ? target : 20;
+  const margin = Math.max(1, winBy);
+  // A hot team is a little more likely to get the next basket. It is not assumed to stay hot, which
+  // would snowball over a long game.
+  const nextA = Math.min(0.6, Math.max(0.4, 0.5 + (momentumPctA - 50) * 0.002));
+  const pA = raceChance(scoreA, scoreB, goal, margin, nextA);
+  // Never show a certain result before the game is decided. A target game is always won by someone,
+  // so there is no draw.
+  const finalProbA = Math.min(99, Math.max(1, Math.round(pA * 100)));
+  const finalProbB = 100 - finalProbA;
 
   // Clutch Leverage Index: measures how crucial the next basket is
   // High when game is late and close (e.g. 19-18)
+  const closenessFactor = Math.max(0, 1 - Math.abs(scoreA - scoreB) / 5); // 1.0 when tied, drops as lead grows
+  const thresholdFactor = Math.min(1, Math.max(scoreA, scoreB) / goal); // Higher near end of game
   const leverage = Number((1.0 + (3.5 * closenessFactor * thresholdFactor)).toFixed(1));
 
   let favored: "A" | "B" | "even" = "even";
@@ -331,9 +353,7 @@ export function calculateWinProbability({
   else if (finalProbB > finalProbA + 8) favored = "B";
 
   let description = "Dead heat — anyone's game";
-  if (finalProbDraw >= 30) {
-    description = "High tie & overtime probability (Deuce tension)";
-  } else if (favored === "A") {
+  if (favored === "A") {
     description = `Team A favored (${finalProbA}%)`;
   } else if (favored === "B") {
     description = `Team B favored (${finalProbB}%)`;
@@ -342,7 +362,7 @@ export function calculateWinProbability({
   return {
     probA: finalProbA,
     probB: finalProbB,
-    probDraw: finalProbDraw,
+    probDraw: 0,
     favored,
     leverageIndex: leverage,
     description,

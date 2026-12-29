@@ -95,6 +95,7 @@ export function LiveWinProbability({
     [events, roster, target, winBy, gameType, quarterMinutes, quarterCount, startMs],
   );
 
+  const isTimed = gameType === "timed";
   const isHighLeverage = prob.leverageIndex >= 2.5;
 
   return (
@@ -107,7 +108,7 @@ export function LiveWinProbability({
             Win Probability
           </span>
           <span className="text-[10px] text-muted font-semibold hidden sm:inline">
-            Target {target}
+            {isTimed ? "Timed" : `Target ${target}`}
           </span>
         </div>
 
@@ -170,7 +171,7 @@ export function LiveWinProbability({
         </div>
 
         {/* Labels below the bar */}
-        <div className="grid grid-cols-3 text-center text-xs pt-1">
+        <div className={`grid ${isTimed ? "grid-cols-3" : "grid-cols-2"} text-center text-xs pt-1`}>
           {/* Team A Card */}
           <div className="text-left">
             <div className="truncate font-extrabold text-court-ink text-[11px] sm:text-xs">
@@ -181,18 +182,18 @@ export function LiveWinProbability({
             </div>
           </div>
 
-          {/* Draw / OT Tie Card */}
-          <div className="text-center">
+          {/* Draw / OT Tie Card (a target game always has a winner) */}
+          {isTimed && <div className="text-center">
             <div className="font-extrabold text-amber-800 text-[11px] sm:text-xs">
               Draw / OT Tie
             </div>
             <div className="text-sm sm:text-base font-black tabular text-amber-900">
               {prob.probDraw}%{" "}
               <span className="text-[10px] font-medium text-amber-700/80">
-                {scoreA >= target - 2 && scoreB >= target - 2 ? "Deuce" : "Tension"}
+                Tension
               </span>
             </div>
-          </div>
+          </div>}
 
           {/* Team B Card */}
           <div className="text-right">
@@ -234,7 +235,7 @@ export function LiveWinProbability({
               />
 
               {/* Draw probability threshold line */}
-              <line
+              {isTimed && <line
                 x1="0"
                 y1="85"
                 x2="300"
@@ -243,7 +244,7 @@ export function LiveWinProbability({
                 strokeOpacity="0.25"
                 strokeDasharray="2 2"
                 strokeWidth="0.8"
-              />
+              />}
 
               {/* Area fill for Team A probability */}
               <path
@@ -272,7 +273,7 @@ export function LiveWinProbability({
               />
 
               {/* Draw / OT Line */}
-              <path
+              {isTimed && <path
                 d={timeline.reduce((acc, step, i) => {
                   const x = (i / (timeline.length - 1)) * 300;
                   // Map Draw probability near the bottom half
@@ -285,7 +286,7 @@ export function LiveWinProbability({
                 strokeDasharray="3 2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-              />
+              />}
 
               {/* Interactive Point Circles */}
               {timeline.map((step, i) => {

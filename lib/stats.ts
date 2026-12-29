@@ -1,4 +1,4 @@
-import { buildClock } from "./clock";
+import { buildClock, inTimeOrder } from "./clock";
 
 // Pure stat logic, safe to import from both server and client components.
 // Events are the source of truth; everything else is derived from them.
@@ -211,10 +211,32 @@ function applyEvent(line: StatLine, type: EventType): void {
   }
 }
 
+/**
+ * Marks plays added with "Edit box score": their group id starts with this. Nobody knows who was on
+ * court for them, so they only move plus/minus for players who never left the court.
+ */
+const EDIT_MARK = "ed17ed17";
+
+/** A group id for a play added by editing the box score (still a valid UUID). */
+export function editGroupId(uuid: string): string {
+  return EDIT_MARK + uuid.slice(EDIT_MARK.length);
+}
+
+export function isEditedPlay(e: Pick<GameEvent, "grp">): boolean {
+  return e.grp.startsWith(EDIT_MARK);
+}
+
+/** Players who were on the court from tip-off to the end. */
+export function wholeGamePlayers(roster: RosterEntry[], events: GameEvent[]): Set<number> {
+  const all = new Set(roster.filter((p) => p.starter).map((p) => p.id));
+  for (const e of events) if (e.type === "SUB_OUT") all.delete(e.playerId);
+  return all;
+}
+
 /** Who is on the court after replaying every sub in order. */
 export function onCourt(roster: RosterEntry[], events: GameEvent[]): Set<number> {
   const on = new Set(roster.filter((p) => p.starter).map((p) => p.id));
-  for (const e of events) {
+  for (const e of inTimeOrder(events)) {
     if (e.type === "SUB_IN") on.add(e.playerId);
     else if (e.type === "SUB_OUT") on.delete(e.playerId);
   }
@@ -222,12 +244,14 @@ export function onCourt(roster: RosterEntry[], events: GameEvent[]): Set<number>
 }
 
 /**
- * One stat line per rostered player for a single game. Events must be in
- * chronological order. Minutes run from tip-off to the last recorded play, where tip-off is
+ * One stat line per rostered player for a single game. Plays are replayed in the order they
+ * happened, so one that reached the server late still counts for the right people. Minutes run from tip-off to the last recorded play, where tip-off is
  * the later of the game's creation time (`startMs`) and its first recorded play, so time
  * spent setting up before the first possession isn't counted as playing time.
  */
-export function boxScore(roster: RosterEntry[], events: GameEvent[], startMs: number): StatLine[] {
+export function boxScore(roster: RosterEntry[], plays: GameEvent[], startMs: number): StatLine[] {
+  const events = inTimeOrder(plays);
+  const wholeGame = wholeGamePlayers(roster, events);
   const lines = new Map(roster.map((p) => [p.id, emptyLine(p)]));
   const on = new Set(roster.filter((p) => p.starter).map((p) => p.id));
   // Minutes are playing time on the game clock: paused time and timeouts don't count.
@@ -258,7 +282,7 @@ export function boxScore(roster: RosterEntry[], events: GameEvent[], startMs: nu
       applyEvent(line, e.type);
       const pts = POINTS[e.type];
       if (pts) {
-        for (const id of on) {
+        for (const id of isEditedPlay(e) ? wholeGame : on) {
           const l = lines.get(id)!;
           l.plusMinus += l.team === line.team ? pts : -pts;
         }

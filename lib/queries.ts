@@ -5,6 +5,7 @@ import { db, fetchAll } from "./supabase";
 import { parseStoredAttributes, type PlayerAttributeOverrides } from "./attributes";
 import { gameContext, lengthScale, played, rateLine } from "./rating";
 import { isShotZone } from "./shotZones";
+import { inTimeOrder } from "./clock";
 import {
   boxScore,
   emptyLine,
@@ -157,7 +158,13 @@ type SummaryRow = {
 
 function mapSummaryToGame(row: SummaryRow): Game {
   const g = row.games ?? ({} as Partial<GameRow>);
-  const lines = (Array.isArray(row.lines) ? row.lines : []).map((l) => ({
+  const roster = (Array.isArray(row.roster) ? row.roster : []) as RosterEntry[];
+  const events = inTimeOrder((Array.isArray(row.events) ? row.events : []) as GameEvent[]);
+  const playedAt = String(g.played_at ?? row.computed_at);
+  const startMs = new Date(playedAt).getTime();
+  // Rebuilt from the plays, so a change to how stats are worked out reaches past games too. The
+  // stored lines are only used when the plays weren't kept.
+  const lines = events.length && roster.length ? boxScore(roster, events, startMs) : (Array.isArray(row.lines) ? row.lines : []).map((l) => ({
     ...(l as StatLine),
     pass: Number((l as Partial<StatLine>).pass ?? 0),
     tf: Number((l as Partial<StatLine>).tf ?? 0),
@@ -166,19 +173,18 @@ function mapSummaryToGame(row: SummaryRow): Game {
     A: Number(row.score_a) || 0,
     B: Number(row.score_b) || 0,
   };
-  const playedAt = String(g.played_at ?? row.computed_at);
   return {
     id: Number(row.game_id),
     playedAt,
-    startMs: new Date(playedAt).getTime(),
+    startMs,
     status: "final",
     target: Number(g.target ?? 20),
     winBy: Number(g.win_by ?? 1),
     gameType: g.game_type === "timed" ? "timed" : "target",
     quarterMinutes: Number(g.quarter_minutes) || 10,
     quarterCount: Number(g.quarter_count) || 4,
-    roster: (Array.isArray(row.roster) ? row.roster : []) as RosterEntry[],
-    events: (Array.isArray(row.events) ? row.events : []) as GameEvent[],
+    roster,
+    events,
     lines,
     score,
     winner: row.winner === "A" || row.winner === "B" ? row.winner : null,
@@ -303,7 +309,7 @@ async function loadGamesDirect(
   return (games.data as GameRow[]).map((g) => {
     const id = Number(g.id);
     const rosterEntries = rosterByGame.get(id) ?? [];
-    const evs = eventsByGame.get(id) ?? [];
+    const evs = inTimeOrder(eventsByGame.get(id) ?? []);
     const startMs = new Date(g.played_at).getTime();
     const lines = boxScore(rosterEntries, evs, startMs);
     const score = teamScores(lines);
@@ -383,7 +389,7 @@ const getCachedFinalGames = unstable_cache(
   async () => {
     return loadFinalGames();
   },
-  ["pickup-final-games-cache-v1"],
+  ["pickup-final-games-cache-v2"],
   {
     tags: ["final-games"],
     revalidate: 86400,

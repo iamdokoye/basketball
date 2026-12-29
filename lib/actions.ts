@@ -14,7 +14,7 @@ import { readMe } from "./identity";
 import { db, fetchAll } from "./supabase";
 import { cleanNicknames } from "./nicknames";
 import { isShotZone } from "./shotZones";
-import { CLOCK_TYPES, EVENT_TYPES, type EventType } from "./stats";
+import { CLOCK_TYPES, editGroupId, EVENT_TYPES, type EventType } from "./stats";
 import { leagueTimeZone } from "./format";
 import {
   buildPlays,
@@ -853,7 +853,9 @@ export async function importGame(input: {
 /**
  * Sets a finished game's per-player totals directly. Compares each number with what the plays add up
  * to now: a higher number adds plays, a lower one removes that player's most recent plays of that kind.
- * Added plays are stamped at the end of the game. Admin only.
+ * Added plays are stamped at the end of the game and marked as edited, so added points only move
+ * plus/minus for players who were on court all game. A basket moved between teammates keeps its
+ * place in the game. Admin only.
  */
 export async function adjustBoxScore(
   gameId: number,
@@ -895,10 +897,13 @@ export async function adjustBoxScore(
 
   const roster = await db()
     .from("game_players")
-    .select("player_id")
+    .select("player_id, team")
     .eq("game_id", gameId);
   if (roster.error) return fail(GENERIC);
-  const inGame = new Set((roster.data ?? []).map((r) => Number(r.player_id)));
+  const teamOf = new Map(
+    (roster.data ?? []).map((r) => [Number(r.player_id), String(r.team)]),
+  );
+  const inGame = new Set(teamOf.keys());
 
   const wanted = new Map<number, Totals>();
   for (const e of edits) {
@@ -910,17 +915,18 @@ export async function adjustBoxScore(
     wanted.set(e.playerId, totals);
   }
 
-  let existing: { id: number; player_id: number | null; type: string; at: string }[];
+  let existing: { id: number; player_id: number | null; type: string; grp: string; at: string }[];
   try {
     existing = await fetchAll<{
       id: number;
       player_id: number | null;
       type: string;
+      grp: string;
       at: string;
     }>((from, to) =>
       db()
         .from("events")
-        .select("id, player_id, type, at", { count: "exact" })
+        .select("id, player_id, type, grp, at", { count: "exact" })
         .eq("game_id", gameId)
         .order("id", { ascending: false })
         .range(from, to),
@@ -957,25 +963,74 @@ export async function adjustBoxScore(
           game_id: gameId,
           player_id: playerId,
           type: key,
-          grp: randomUUID(),
+          grp: editGroupId(randomUUID()),
           at: new Date(endAt).toISOString(),
         });
       for (let i = 0; i < -delta; i++) remove.push(Number(have[i].id));
     }
   }
+
+  // A basket taken from one player and given to a teammate is the same basket: hand it over instead
+  // of deleting it and adding another at the end, so nobody's plus/minus moves.
+  const SCORING = ["MAKE2", "MAKE3", "MAKE_FT"];
+  const reassign: { ids: number[]; playerId: number }[] = [];
+  for (let i = add.length - 1; i >= 0; i--) {
+    const a = add[i];
+    if (!SCORING.includes(a.type)) continue;
+    const taken = existing.find(
+      (e) =>
+        remove.includes(Number(e.id)) &&
+        e.type === a.type &&
+        teamOf.get(Number(e.player_id)) === teamOf.get(a.player_id),
+    );
+    if (!taken) continue;
+    remove.splice(remove.indexOf(Number(taken.id)), 1);
+    // Prefer that basket, then the same player's other ones, but not one the new scorer already has
+    // a part in (they can't assist themselves).
+    const from = [taken, ...existing].find(
+      (e) =>
+        e.player_id === taken.player_id &&
+        e.type === taken.type &&
+        !remove.includes(Number(e.id)) &&
+        !reassign.some((r) => r.ids.includes(Number(e.id))) &&
+        !existing.some((o) => o.grp === e.grp && Number(o.player_id) === a.player_id),
+    );
+    if (!from) {
+      // They assisted all of them: replace the basket with one at the same moment.
+      remove.push(Number(taken.id));
+      a.grp = randomUUID();
+      a.at = taken.at;
+      continue;
+    }
+    // The spot the shot was taken from goes with it.
+    const spot = existing.filter(
+      (o) => o.grp === from.grp && o.type === "ZONE" && o.player_id === from.player_id,
+    );
+    reassign.push({ ids: [from, ...spot].map((e) => Number(e.id)), playerId: a.player_id });
+    add.splice(i, 1);
+  }
+
   const hasRulesPatch = Object.keys(rulesPatch).length > 0;
-  if (add.length === 0 && remove.length === 0 && !hasRulesPatch)
+  if (add.length === 0 && remove.length === 0 && reassign.length === 0 && !hasRulesPatch)
     return { ok: true };
 
   // Changing who scored (or how often) means the game no longer has a true last basket, so clutch
   // stats stop counting it. Quietly skipped before the estimated_order migration is run.
-  const SCORING = ["MAKE2", "MAKE3", "MAKE_FT"];
   const scoringChanged =
+    reassign.length > 0 ||
     add.some((e) => SCORING.includes(e.type)) ||
     remove.some((id) =>
       SCORING.includes(String(existing.find((e) => Number(e.id) === id)?.type)),
     );
 
+  for (const r of reassign) {
+    const { error } = await db()
+      .from("events")
+      .update({ player_id: r.playerId })
+      .eq("game_id", gameId)
+      .in("id", r.ids);
+    if (error) return fail("Couldn't save the changes. Try again.");
+  }
   // Add before removing, so a failure part-way never loses plays.
   if (add.length) {
     const { error } = await db().from("events").insert(add);

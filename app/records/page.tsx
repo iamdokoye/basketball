@@ -316,8 +316,8 @@ export default async function RecordsPage({
           </div>
         )}
         <p className="px-1 text-xs text-muted">
-          Clutch points are scored when a team is within 5 of the target and the
-          game is within 3. Games added with Import, or whose scoring was edited
+          Clutch points are scored in the last quarter of the race to the target
+          (within 5 in a game to 20, 3 in a game to 10) with the game within 3. Games added with Import, or whose scoring was edited
           later, are left out because their order of plays isn&apos;t real.
         </p>
       </section>

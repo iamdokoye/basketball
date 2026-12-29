@@ -40,10 +40,20 @@ export type Clock = {
   activeTimeout: Timeout | null;
 };
 
+/**
+ * Plays in the order they happened. A phone that lost signal sends its plays late, so the order they
+ * were saved in can be wrong; `at` is when the play was tapped, on the server's clock. Plays at the
+ * same moment keep the order they were entered, with ones not saved yet (no id) last.
+ */
+export function inTimeOrder(events: GameEvent[]): GameEvent[] {
+  const rank = (e: GameEvent) => e.id ?? Number.MAX_SAFE_INTEGER;
+  return [...events].sort((a, b) => a.at - b.at || rank(a) - rank(b));
+}
+
 const isStop = (t: string) => t === "PAUSE" || t === "TIMEOUT";
 
 /**
- * Builds the clock from the plays in order. `startMs` is when the game was created; the clock never
+ * Builds the clock from the plays, taken in the order they happened. `startMs` is when the game was created; the clock never
  * starts before that. `roster` lets a timeout called by a player carry that player's team.
  */
 export function buildClock(events: GameEvent[], startMs: number, roster: RosterEntry[] = []): Clock {
@@ -53,7 +63,7 @@ export function buildClock(events: GameEvent[], startMs: number, roster: RosterE
   const timeouts: Timeout[] = [];
   const teamOf = new Map(roster.map((p) => [p.id, p.team]));
 
-  for (const e of events) {
+  for (const e of inTimeOrder(events)) {
     if (e.type === "TIMEOUT") {
       timeouts.push({ grp: e.grp, team: e.team ?? teamOf.get(e.playerId) ?? null, playerId: e.playerId, at: e.at, endedAt: null });
     } else if (e.type === "RESUME") {

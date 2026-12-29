@@ -1,5 +1,5 @@
 import type { Game } from "./queries";
-import { averageRating, gameContext, played, rateLine } from "./rating";
+import { averageRating, gameContext, lengthScale, played, rateLine } from "./rating";
 import { emptyLine, type StatLine } from "./stats";
 
 // MVP of the week / month. Pure functions: pass in finished games and the league's
@@ -26,6 +26,8 @@ export type Candidate = {
   score: number;
   /** Per-game averages. */
   pts: number;
+  /** Points per game scaled to a game to 20: the tie-break. */
+  stdPts: number;
   reb: number;
   ast: number;
   stl: number;
@@ -169,6 +171,11 @@ export type PlayerTotals = {
   losses: number;
   /** Summed stats across the games. */
   total: StatLine;
+  /**
+   * The same stats with every game scaled to a game to 20, so a player isn't ahead just for having
+   * played the long games. Awards are decided on these and shown with the real `total`.
+   */
+  std: StatLine;
   /** Sum of (per-game rating x weight) and of the weights. */
   ratingSum: number;
   ratingW: number;
@@ -180,6 +187,7 @@ export function aggregatePlayers(games: Game[]): PlayerTotals[] {
   for (const g of games) {
     if (g.status !== "final") continue;
     const ctx = gameContext(g.lines, g.target, g);
+    const scale = lengthScale(ctx.target);
     for (const line of g.lines) {
       if (!played(line)) continue; // on the roster but never took the court
       let a = acc.get(line.playerId);
@@ -191,6 +199,7 @@ export function aggregatePlayers(games: Game[]): PlayerTotals[] {
           wins: 0,
           losses: 0,
           total: emptyLine({ id: line.playerId, name: line.name, team: "A" }),
+          std: emptyLine({ id: line.playerId, name: line.name, team: "A" }),
           ratingSum: 0,
           ratingW: 0,
         };
@@ -203,7 +212,9 @@ export function aggregatePlayers(games: Game[]): PlayerTotals[] {
         a.ratingW += r.weight;
       }
       for (const k of Object.keys(a.total) as (keyof StatLine)[]) {
-        if (typeof line[k] === "number" && k !== "playerId") (a.total[k] as number) += line[k] as number;
+        if (typeof line[k] !== "number" || k === "playerId") continue;
+        (a.total[k] as number) += line[k] as number;
+        (a.std[k] as number) += (line[k] as number) * (k === "sec" ? 1 : scale);
       }
       const mine = g.score[line.team];
       const theirs = g.score[line.team === "A" ? "B" : "A"];
@@ -223,7 +234,7 @@ const winRate = (p: { wins: number; gp: number }) => (p.gp ? p.wins / p.gp : 0);
 
 /**
  * Everyone in the running for champion of these games, best first: win rate, then wins, then
- * on-court point margin. Teams change every game, so the champion is a player, judged on the whole
+ * on-court point margin (scaled for game length). Teams change every game, so the champion is a player, judged on the whole
  * period's results, and needs the same minimum games as the MVP.
  */
 export function rankChampions(players: PlayerTotals[]): PlayerTotals[] {
@@ -234,7 +245,7 @@ export function rankChampions(players: PlayerTotals[]): PlayerTotals[] {
       (a, b) =>
         winRate(b) - winRate(a) ||
         b.wins - a.wins ||
-        b.total.plusMinus - a.total.plusMinus ||
+        b.std.plusMinus - a.std.plusMinus ||
         a.name.localeCompare(b.name),
     );
 }
@@ -265,6 +276,7 @@ export function computeMvp(
         rating,
         score: options?.countWins ? rating + winRate(a) - 0.5 : rating,
         pts: a.total.pts / a.gp,
+        stdPts: a.std.pts / a.gp,
         reb: a.total.reb / a.gp,
         ast: a.total.ast / a.gp,
         stl: a.total.stl / a.gp,
@@ -275,7 +287,7 @@ export function computeMvp(
       (a, b) =>
         b.score - a.score ||
         winRate(b) - winRate(a) ||
-        b.pts - a.pts ||
+        b.stdPts - a.stdPts ||
         a.name.localeCompare(b.name),
     );
 

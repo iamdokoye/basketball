@@ -14,7 +14,8 @@ import { bestTrios, dominantTrios, trioStats } from "./chemistry";
 
 // Monthly awards. One player can win several. Every award needs the same minimum
 // games as the MVP (half of the busiest player's), and the percentage awards also
-// need real shot volume so a lucky 1-for-1 night can't win.
+// need real shot volume so a lucky 1-for-1 night can't win. Per-game awards compare numbers scaled to
+// a game to 20 (PlayerTotals.std), so long games don't hand someone the award; the real ones are shown.
 
 export type AwardId =
   | "mvp"
@@ -64,8 +65,8 @@ export const SPECS: Spec[] = [
   {
     id: "scorer",
     title: "Top Scorer",
-    blurb: "Most points per game",
-    score: (p) => per(p.total.pts, p.gp),
+    blurb: "Most points per game, adjusted for game length",
+    score: (p) => per(p.std.pts, p.gp),
     value: (p) => `${one(per(p.total.pts, p.gp))} ppg`,
     detail: (p) =>
       `${p.total.pts} pts in ${p.gp} ${p.gp === 1 ? "game" : "games"}`,
@@ -96,18 +97,18 @@ export const SPECS: Spec[] = [
   {
     id: "playmaker",
     title: "Best Playmaker",
-    blurb: "Most assists per game",
-    score: (p) => per(p.total.ast, p.gp),
-    tie: (p) => -p.total.tov,
+    blurb: "Most assists per game, adjusted for game length",
+    score: (p) => per(p.std.ast, p.gp),
+    tie: (p) => -p.std.tov,
     value: (p) => `${one(per(p.total.ast, p.gp))} apg`,
     detail: (p) => `${p.total.ast} ast · ${p.total.tov} tov`,
   },
   {
     id: "defender",
     title: "Best Defender",
-    blurb: "Most steals + blocks + deflections per game",
-    score: (p) => per(p.total.stl + p.total.blk + p.total.defl, p.gp),
-    tie: (p) => p.total.dreb,
+    blurb: "Most steals + blocks + deflections per game, adjusted for game length",
+    score: (p) => per(p.std.stl + p.std.blk + p.std.defl, p.gp),
+    tie: (p) => p.std.dreb,
     value: (p) =>
       `${one(per(p.total.stl + p.total.blk + p.total.defl, p.gp))} stops/g`,
     detail: (p) =>
@@ -116,9 +117,9 @@ export const SPECS: Spec[] = [
   {
     id: "boards",
     title: "Board Man",
-    blurb: "Most rebounds per game",
-    score: (p) => per(p.total.reb, p.gp),
-    tie: (p) => p.total.oreb,
+    blurb: "Most rebounds per game, adjusted for game length",
+    score: (p) => per(p.std.reb, p.gp),
+    tie: (p) => p.std.oreb,
     value: (p) => `${one(per(p.total.reb, p.gp))} rpg`,
     detail: (p) => `${p.total.reb} reb (${p.total.oreb} off)`,
   },
@@ -127,17 +128,17 @@ export const SPECS: Spec[] = [
     title: "Winner",
     blurb: "Highest win rate",
     score: (p) => per(p.wins, p.gp),
-    tie: (p) => p.wins * 1000 + p.total.pts,
+    tie: (p) => p.wins * 1000 + p.std.pts,
     value: (p) => `${p.wins}-${p.losses}`,
     detail: (p) => `${pct(per(p.wins, p.gp))} of games won`,
   },
   {
     id: "impact",
     title: "Difference Maker",
-    blurb: "Best plus/minus per game",
-    score: (p) => per(p.total.plusMinus, p.gp),
-    tie: (p) => p.total.plusMinus,
-    value: (p) => `+${one(per(p.total.plusMinus, p.gp))} per game`,
+    blurb: "Best plus/minus per game, adjusted for game length",
+    score: (p) => per(p.std.plusMinus, p.gp),
+    tie: (p) => p.std.plusMinus,
+    value: (p) => `${p.total.plusMinus > 0 ? "+" : ""}${one(per(p.total.plusMinus, p.gp))} per game`,
     detail: (p) =>
       `${p.total.plusMinus > 0 ? "+" : ""}${p.total.plusMinus} total`,
   },
@@ -430,7 +431,7 @@ export function computeMajorAwards(
       (a, b) =>
         b.rating - a.rating ||
         b.wins / b.gp - a.wins / a.gp ||
-        b.total.pts / b.gp - a.total.pts / a.gp ||
+        b.std.pts / b.gp - a.std.pts / a.gp ||
         a.name.localeCompare(b.name),
     );
 
@@ -529,7 +530,7 @@ export function computeMajorAwards(
       (a, b) =>
         b.rating - a.rating ||
         b.wins / b.gp - a.wins / a.gp ||
-        b.total.pts / b.gp - a.total.pts / a.gp ||
+        b.std.pts / b.gp - a.std.pts / a.gp ||
         a.name.localeCompare(b.name),
     );
 
@@ -562,14 +563,16 @@ export function computeMajorAwards(
       const stops = p.total.stl + p.total.blk + p.total.defl;
       const stopsPg = stops / p.gp;
       const drebPg = p.total.dreb / p.gp;
-      const score = stopsPg * 2 + drebPg * 0.75;
+      // Decided on numbers scaled for game length, shown with the real ones.
+      const score =
+        ((p.std.stl + p.std.blk + p.std.defl) * 2 + p.std.dreb * 0.75) / p.gp;
       return { p, stops, stopsPg, drebPg, score };
     })
     .sort(
       (a, b) =>
         b.score - a.score ||
         b.stopsPg - a.stopsPg ||
-        b.p.total.dreb - a.p.total.dreb ||
+        b.p.std.dreb - a.p.std.dreb ||
         a.p.name.localeCompare(b.p.name),
     );
 
@@ -577,7 +580,7 @@ export function computeMajorAwards(
   awards.push({
     id: "dpoy",
     title: MAJOR_AWARD_TITLES.dpoy[periodKind],
-    blurb: "Top defensive impact across steals, blocks, deflections & boards",
+    blurb: "Top defensive impact across steals, blocks, deflections & boards, adjusted for game length",
     winner: topDpoy
       ? {
           playerId: topDpoy.p.playerId,
@@ -665,6 +668,7 @@ export function computeMajorAwards(
     currentRating: number;
     ratingGain: number;
     ptsGain: number;
+    stdPtsGain: number;
   } | null = null;
   const mipRanked: {
     player: PlayerTotals;
@@ -672,6 +676,7 @@ export function computeMajorAwards(
     currentRating: number;
     ratingGain: number;
     ptsGain: number;
+    stdPtsGain: number;
   }[] = [];
 
   if (priorGames.length > 0) {
@@ -688,9 +693,8 @@ export function computeMajorAwards(
         const currentRating = averageRating(p.ratingSum, p.ratingW);
         const ratingGain = currentRating - priorRating;
         if (ratingGain <= 0.05) return []; // Meaningful improvement
-        const priorPpg = prior.total.pts / prior.gp;
-        const currentPpg = p.total.pts / p.gp;
-        const ptsGain = currentPpg - priorPpg;
+        const ptsGain = p.total.pts / p.gp - prior.total.pts / prior.gp;
+        const stdPtsGain = p.std.pts / p.gp - prior.std.pts / prior.gp;
         return [
           {
             player: p,
@@ -698,13 +702,14 @@ export function computeMajorAwards(
             currentRating,
             ratingGain,
             ptsGain,
+            stdPtsGain,
           },
         ];
       })
       .sort(
         (a, b) =>
           b.ratingGain - a.ratingGain ||
-          b.ptsGain - a.ptsGain ||
+          b.stdPtsGain - a.stdPtsGain ||
           a.player.name.localeCompare(b.player.name),
       );
 

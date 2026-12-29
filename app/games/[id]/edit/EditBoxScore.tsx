@@ -61,7 +61,7 @@ export default function EditBoxScore({
       <p className="px-1 text-sm text-muted">
         Change any number and save. A higher number adds plays at the end of the
         game, a lower one removes that player&apos;s latest plays of that kind.
-        Plus/minus for added points follows whoever is on court at the end.
+        Added points only change plus/minus for players who were on court all game.
       </p>
       {gameType !== "timed" && (
         <div className="glass-1 space-y-3 rounded-2xl p-4">

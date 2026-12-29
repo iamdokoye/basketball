@@ -1,11 +1,13 @@
 import type { Game } from "./queries";
 import { POINTS, type Team } from "./stats";
-import { buildClock } from "./clock";
+import { buildClock, inTimeOrder } from "./clock";
+import { gameContext } from "./rating";
 
 // Clutch time and game-winners, replayed from the play-by-play.
 //
 //  - Clutch time in target games: a basket scored when the game was close (within 3) and a team
-//    was already within 5 points of the target.
+//    was already in the last quarter of the race: within 5 of a target of 20, 3 of 10, 8 of 30
+//    (see clutchPoints). A game played on past its target is judged on the score it really went to.
 //  - Clutch time in timed games: a basket scored in the final stretch of regulation (the last
 //    eighth of it, at most 5 minutes: the whole of Q4 is never clutch) or in any overtime, when the
 //    score margin is within 3 points.
@@ -17,10 +19,16 @@ import { buildClock } from "./clock";
 // skipped, because their "last basket" isn't real.
 
 const CLOSE = 3;
-const CLUTCH_FROM_TARGET = 5;
+/** Target games: clutch time is the last quarter of the way to the target. */
+const CLUTCH_TARGET_SHARE = 0.25;
 /** Timed games: clutch time is the last eighth of regulation (5 minutes of a 4 x 10 game), at most 5 minutes. */
 const CLUTCH_REG_SHARE = 0.125;
 const CLUTCH_MAX_MS = 5 * 60 * 1000;
+
+/** How close to the target a team must be for clutch time: 3 in a game to 10, 5 to 20, 8 to 30, 10 to 40. */
+export function clutchPoints(target: number): number {
+  return Math.max(2, Math.round(target * CLUTCH_TARGET_SHARE));
+}
 
 export type GameClutch = {
   /** Who hit the game-winner, if the game had one. */
@@ -39,7 +47,8 @@ export function gameClutch(game: Game): GameClutch | null {
   let last: { id: number; team: Team } | null = null;
   // Timed games: the latest basket that took a team from tied/behind to ahead, in clutch time.
   const goAhead: Record<Team, number | null> = { A: null, B: null };
-  const nearTarget = Math.max(1, game.target - CLUTCH_FROM_TARGET);
+  const target = gameContext(game.lines, game.target, game).target ?? game.target;
+  const nearTarget = Math.max(1, target - clutchPoints(target));
 
   const isTimed = game.gameType === "timed";
   const clock = isTimed ? buildClock(game.events, game.startMs, game.roster) : null;
@@ -48,7 +57,7 @@ export function gameClutch(game: Game): GameClutch | null {
   const clutchTimeStart = Math.max(0, totalReg - Math.min(CLUTCH_MAX_MS, totalReg * CLUTCH_REG_SHARE));
 
   // By time, then entry order: a play queued on a phone that lost signal arrives late but happened earlier.
-  const events = [...game.events].sort((a, b) => a.at - b.at || (a.id ?? 0) - (b.id ?? 0));
+  const events = inTimeOrder(game.events);
   for (const e of events) {
     const pts = POINTS[e.type];
     const t = team.get(e.playerId);

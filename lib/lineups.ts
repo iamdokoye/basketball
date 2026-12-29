@@ -1,5 +1,6 @@
 import type { Game } from "./queries";
-import { POINTS, type Team } from "./stats";
+import { inTimeOrder } from "./clock";
+import { isEditedPlay, POINTS, wholeGamePlayers, type Team } from "./stats";
 
 export type TrioLineup = {
   key: string;
@@ -50,8 +51,9 @@ export function computeGameLineups(game: Game): TrioLineup[] {
     return acc;
   };
 
-  // Sort events by timestamp or id
-  const sortedEvents = [...game.events].sort((a, b) => a.at - b.at || (a.id ?? 0) - (b.id ?? 0));
+  const sortedEvents = inTimeOrder(game.events);
+  // Points added by editing the box score only count for a trio known to have been on all game.
+  const wholeGame = wholeGamePlayers(game.roster, game.events);
 
   for (const ev of sortedEvents) {
     if (ev.type === "SUB_IN") {
@@ -67,8 +69,10 @@ export function computeGameLineups(game: Game): TrioLineup[] {
     const pts = POINTS[ev.type] ?? 0;
     if (pts > 0) {
       const scorerTeam = teamMap.get(ev.playerId);
-      const trioA = getTrioKey(courtA);
-      const trioB = getTrioKey(courtB);
+      const known = (trio: ReturnType<typeof getTrioKey>) =>
+        trio && (!isEditedPlay(ev) || trio.ids.every((id) => wholeGame.has(id))) ? trio : null;
+      const trioA = known(getTrioKey(courtA));
+      const trioB = known(getTrioKey(courtB));
 
       if (trioA) {
         const accA = ensureLineup(trioA, "A");
