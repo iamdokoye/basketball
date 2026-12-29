@@ -25,6 +25,8 @@ import {
   type Totals,
 } from "./import";
 import { deleteGameSummary, invalidateGamesCache } from "./queries";
+import { isOpen, linkGame } from "./tournaments";
+import { getTournament, syncTournamentGame, updateTournament } from "./tournamentStore";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -353,6 +355,8 @@ export async function createGame(input: {
   quarterMinutes?: number;
   quarterCount?: number;
   adminPassword?: string;
+  /** The tournament match this game decides. Its result is filled in when the game finishes. */
+  match?: { tournamentId: string; matchId: string };
 }): Promise<ActionResult> {
   if (input.adminPassword && checkPassword(input.adminPassword)) {
     await startAdminSession();
@@ -387,6 +391,23 @@ export async function createGame(input: {
   for (const team of ["A", "B"] as const) {
     if (!players.some((p) => p.team === team && p.starter))
       return fail("Each team needs at least one starter.");
+  }
+
+  // A tournament match can only be scored once at a time. If another phone just started it, join that game.
+  let previousGameId: number | undefined;
+  if (input.match) {
+    const t = await getTournament(String(input.match.tournamentId));
+    const m = t?.matches.find((x) => x.id === input.match!.matchId);
+    if (!m || !isOpen(m)) return fail("This match has already been played.");
+    previousGameId = m.gameId;
+    if (previousGameId) {
+      const { data: g } = await db()
+        .from("games")
+        .select("status")
+        .eq("id", previousGameId)
+        .maybeSingle();
+      if (g?.status === "live") redirect(`/games/${previousGameId}`);
+    }
   }
 
   let { data, error } = await db().rpc("create_game", {
@@ -430,8 +451,21 @@ export async function createGame(input: {
   }
 
   if (error) return fail("Couldn't start the game. Try again.");
+  const gameId = Number(data);
+  if (input.match) {
+    const { tournamentId, matchId } = input.match;
+    const linked = await updateTournament(tournamentId, (t) => {
+      const m = t.matches.find((x) => x.id === matchId);
+      return m && isOpen(m) && m.gameId === previousGameId ? linkGame(t, matchId, gameId) : null;
+    });
+    if (!linked) {
+      // Better no game than one whose result would never reach the tournament.
+      await db().from("games").delete().eq("id", gameId);
+      return fail("Someone else just started this match. Go back to the tournament to join it.");
+    }
+  }
   revalidatePath("/", "layout");
-  redirect(`/games/${Number(data)}`);
+  redirect(`/games/${gameId}`);
 }
 
 /** Records one scorekeeper action (one or more linked events) as a group. */
@@ -624,6 +658,7 @@ async function setStatus(
     .eq("id", gameId);
   if (error) return fail(GENERIC);
   await deleteGameSummary(gameId);
+  await syncTournamentGame(gameId);
   invalidateGamesCache();
   revalidatePath("/", "layout");
   return { ok: true };
@@ -685,6 +720,7 @@ export async function deleteGame(gameId: number): Promise<ActionResult> {
   const { error } = await db().from("games").delete().eq("id", gameId);
   if (error) return fail(GENERIC);
   await deleteGameSummary(gameId);
+  await syncTournamentGame(gameId);
   invalidateGamesCache();
   revalidatePath("/", "layout");
   redirect("/games");
@@ -970,6 +1006,7 @@ export async function adjustBoxScore(
     if (error) return fail("Couldn't save the game settings. Try again.");
   }
   await deleteGameSummary(gameId);
+  await syncTournamentGame(gameId);
   invalidateGamesCache();
   revalidatePath(`/games/${gameId}`);
   revalidatePath(`/games/${gameId}/edit`);

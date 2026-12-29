@@ -1,8 +1,12 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getAccess } from "@/lib/access";
 import { computePlayerAttributeProfiles } from "@/lib/attributes";
 import { playerStrengths } from "@/lib/balance";
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
+import { isOpen, teamById } from "@/lib/tournaments";
+import { getTournament } from "@/lib/tournamentStore";
+import { MatchGameForm } from "./MatchGameForm";
 import NewGameForm from "./NewGameForm";
 import { AdminUnlockCard } from "./AdminUnlockCard";
 import { PageHeader } from "@/app/components/PageHeader";
@@ -13,7 +17,7 @@ export const metadata = { title: "New game" };
 export default async function NewGamePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ teamA?: string; teamB?: string }>;
+  searchParams?: Promise<{ teamA?: string; teamB?: string; event?: string; match?: string }>;
 }) {
   const params = searchParams ? await searchParams : {};
   const initialA = params.teamA ? params.teamA.split(",").map(Number).filter(Boolean) : [];
@@ -24,6 +28,8 @@ export default async function NewGamePage({
     const query = new URLSearchParams({
       ...(params.teamA ? { teamA: params.teamA } : {}),
       ...(params.teamB ? { teamB: params.teamB } : {}),
+      ...(params.event ? { event: params.event } : {}),
+      ...(params.match ? { match: params.match } : {}),
     }).toString();
     const returnTo = "/games/new" + (query ? `?${query}` : "");
 
@@ -35,6 +41,38 @@ export default async function NewGamePage({
         serverNow={access.now}
         adminConfigured={access.adminConfigured}
       />
+    );
+  }
+
+  // A tournament match: the squads and target are set, and the result goes back to the tournament.
+  if (params.event) {
+    const t = await getTournament(params.event);
+    const m = t?.matches.find((x) => x.id === params.match);
+    const a = t && teamById(t, m?.teamAId);
+    const b = t && teamById(t, m?.teamBId);
+    if (!t || !m || !a || !b || !isOpen(m)) redirect(t ? `/tournaments/${t.id}` : "/tournaments");
+    const names = new Map((await listPlayers()).map((p) => [p.id, p.name]));
+    const squad = (s: typeof a) => ({
+      name: s.name,
+      players: s.playerIds.flatMap((id) => {
+        const name = names.get(id);
+        return name ? [{ id, name }] : [];
+      }),
+    });
+    return (
+      <div className="space-y-4">
+        <PageHeader
+          back={{ href: `/tournaments/${t.id}`, label: t.name }}
+          title={`${a.name} vs ${b.name}`}
+          description={m.label}
+        />
+        <MatchGameForm
+          tournamentId={t.id}
+          matchId={m.id}
+          target={t.targetScore}
+          squads={{ A: squad(a), B: squad(b) }}
+        />
+      </div>
     );
   }
 

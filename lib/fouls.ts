@@ -197,4 +197,73 @@ export function disqualificationAfterFoul(
   return next.disqualified ? next.reason : null;
 }
 
+/** Free throws a team still has to shoot after a bonus or technical foul. */
+export type FreeThrowTrip = {
+  /** The play that holds the foul. */
+  grp: string;
+  foulerId: number;
+  foulType: "FOUL" | "TECH";
+  shootingTeam: Team;
+  shots: number;
+  taken: number;
+  /** Whoever took the last one, so the rest of the trip stays with them. */
+  shooterId: number | null;
+  /** The fouling team's count including this foul. */
+  teamFouls: number;
+};
+
+/** Plays that can only happen once the ball is live again, so any free throws left were waved off. */
+const LIVE_PLAYS: ReadonlySet<EventType> = new Set<EventType>([
+  "MAKE2", "MAKE3", "MISS2", "MISS3", "OREB", "DREB", "AST", "STL", "BLK", "TOV", "PASS", "DEFL", "OOB", "POSS",
+]);
+
+/**
+ * The free throws waiting to be shot, worked out from the plays (oldest first). Because it comes from
+ * the log and not from the last tap, it survives a paused clock, a sub, a timeout, a reload, or a play
+ * from another phone. `shotsFor` overrides the number of shots for one foul (3 on a three, 0 for none).
+ */
+export function owedFreeThrows(
+  events: GameEvent[],
+  roster: RosterEntry[],
+  clock: Clock,
+  timed?: { quarterMinutes: number; quarterCount: number },
+  shotsFor: Record<string, number> = {},
+): FreeThrowTrip[] {
+  const teamOf = new Map(roster.map((p) => [p.id, p.team]));
+  const counts = new Map<string, number>();
+  let owed: FreeThrowTrip[] = [];
+
+  for (const e of events) {
+    const team = e.team ?? teamOf.get(e.playerId);
+    if (e.type === "FOUL" || e.type === "TECH") {
+      if (!team) continue;
+      const key = `${team}${teamFoulPeriod(clock.gameMs(e.at), timed)}`;
+      const teamFouls = (counts.get(key) ?? 0) + 1;
+      counts.set(key, teamFouls);
+      const due = e.type === "TECH" ? 1 : teamFouls >= FIBA_FOULS.teamBonusAt ? 2 : 0;
+      const shots = due === 0 ? 0 : (shotsFor[e.grp] ?? due);
+      if (shots > 0)
+        owed.push({
+          grp: e.grp,
+          foulerId: e.playerId,
+          foulType: e.type,
+          shootingTeam: team === "A" ? "B" : "A",
+          shots,
+          taken: 0,
+          shooterId: null,
+          teamFouls,
+        });
+    } else if (e.type === "MAKE_FT" || e.type === "MISS_FT") {
+      const trip = owed.find((t) => t.shootingTeam === team);
+      if (!trip) continue;
+      trip.taken += 1;
+      trip.shooterId = e.playerId;
+      if (trip.taken >= trip.shots) owed = owed.filter((t) => t !== trip);
+    } else if (LIVE_PLAYS.has(e.type)) {
+      owed = [];
+    }
+  }
+  return owed;
+}
+
 export { OVERTIME_MINUTES };

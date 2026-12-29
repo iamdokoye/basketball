@@ -22,7 +22,7 @@ export const SECTIONS: Section[] = [
     pages: [
       { href: "/play", label: "Start", sub: "Start a game or join a live one", emoji: "🏀" },
       { href: "/builder", label: "Team builder", sub: "Split whoever showed up into fair teams", emoji: "⚖️" },
-      { href: "/tournaments", label: "Tournaments", sub: "King of the Court and brackets", emoji: "👑" },
+      { href: "/tournaments", label: "Tournaments", sub: "King of the Court, round robin and knockout", emoji: "👑" },
       { href: "/around-the-world", label: "Shooting", sub: "Around the World shooting contest", emoji: "🌍" },
     ],
   },

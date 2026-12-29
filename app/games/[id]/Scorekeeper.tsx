@@ -33,7 +33,7 @@ import { PlayerPicker } from "@/app/components/PlayerPicker";
 import { Countdown } from "@/app/components/Countdown";
 import { VoiceEntry } from "./VoiceEntry";
 import { ActionPad, type PadAction } from "./ActionPad";
-import { FollowUp, SavedToast, type ChipGroup } from "./FollowUp";
+import { FollowUp, FreeThrowCard, SavedToast, type ChipGroup } from "./FollowUp";
 import { StreamModePanel } from "./StreamModePanel";
 import { useScoreMode } from "./scoreMode";
 import { SCORE_MODES, type ScoreMode } from "./scoreModeShared";
@@ -56,6 +56,7 @@ import {
   disqualificationAfterFoul,
   FIBA_FOULS,
   getPlayerFoulInfo,
+  owedFreeThrows,
   type DisqualificationReason,
 } from "@/lib/fouls";
 
@@ -100,18 +101,13 @@ type FollowState =
       kind: "foulShooter";
       /** The player who committed the foul. */
       playerId: number;
-      foulType: "FOUL" | "TECH";
-      /** 1 for technical foul, 2 for team bonus, or null for optional shooting foul. */
-      shots: number | null;
       teamFoulsAfter: number;
     }
   | {
       grp: string;
       kind: "shootFT";
-      /** The player shooting free throws. */
+      /** The player shooting free throws after a shooting foul. */
       playerId: number;
-      /** Free throws remaining in this trip, or null if open-ended shooting foul. */
-      remaining: number | null;
     };
 
 const TONES = {
@@ -166,6 +162,7 @@ export default function Scorekeeper({
   opensAt = null,
   serverNow = 0,
   initialMode = "quick",
+  event = null,
 }: {
   gameId: number;
   /** Everyone in the game when the page loaded. Late arrivals are added on top (see useGameSync). */
@@ -189,6 +186,8 @@ export default function Scorekeeper({
   serverNow?: number;
   /** The scoring style saved on this phone, read from a cookie by the server. */
   initialMode?: ScoreMode;
+  /** The tournament match this game decides. Finishing it goes back to the tournament. */
+  event?: { href: string; name: string; label: string; teamA: string; teamB: string } | null;
 }) {
   const router = useRouter();
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -436,6 +435,21 @@ export default function Scorekeeper({
       }),
     [events, roster, clock, gameType, quarterMinutes, quarterCount, quarterInfo],
   );
+  // Free throws owed right now. Worked out from the plays, so pausing the clock, a sub, a reload or
+  // another phone can't lose them.
+  const [ftShots, setFtShots] = useState<Record<string, number>>({});
+  const [ftShooter, setFtShooter] = useState<{ grp: string; id: number } | null>(null);
+  const trip = useMemo(
+    () =>
+      owedFreeThrows(
+        events,
+        roster,
+        clock,
+        gameType === "timed" ? { quarterMinutes, quarterCount } : undefined,
+        ftShots,
+      )[0] ?? null,
+    [events, roster, clock, gameType, quarterMinutes, quarterCount, ftShots],
+  );
   const disqualifiedSet = useMemo(
     () =>
       new Set(
@@ -569,20 +583,15 @@ export default function Scorekeeper({
       const oppTeam: Team = lastFoul.player.team === "A" ? "B" : "A";
       const oppOnCourt = active(oppTeam);
       const newTeamFouls = foulState.teams[lastFoul.player.team].teamFouls + 1;
-      const shots =
-        lastFoul.type === "TECH"
-          ? 1
-          : newTeamFouls >= FIBA_FOULS.teamBonusAt
-            ? 2
-            : null;
+      // Bonus and technical free throws come from the play log (see `trip`). This strip is only the
+      // optional "was it a shooting foul?" for a foul before the bonus.
+      const optional = lastFoul.type === "FOUL" && newTeamFouls < FIBA_FOULS.teamBonusAt;
       const ftFollow: Extract<FollowState, { kind: "foulShooter" }> | null =
-        oppOnCourt.length > 0
+        optional && oppOnCourt.length > 0
           ? {
               grp,
               kind: "foulShooter",
               playerId: lastFoul.player.id,
-              foulType: lastFoul.type,
-              shots,
               teamFoulsAfter: newTeamFouls,
             }
           : null;
@@ -1139,12 +1148,7 @@ export default function Scorekeeper({
       case "foulShooter": {
         const oppTeam: Team = p.team === "A" ? "B" : "A";
         const oppActive = active(oppTeam);
-        const title =
-          f.foulType === "TECH"
-            ? `Tech on ${who} · ${TEAM_STYLE[oppTeam].label} shoots 1 FT — who?`
-            : f.shots === 2
-              ? `${TEAM_STYLE[p.team].label} penalty (${f.teamFoulsAfter}/5) · 2 FTs — who?`
-              : `Foul on ${who} (${TEAM_STYLE[p.team].label} ${f.teamFoulsAfter}/5) · Shooting foul?`;
+        const title = `Foul on ${who} (${TEAM_STYLE[p.team].label} ${f.teamFoulsAfter}/5) · Shooting foul?`;
         out = {
           title,
           groups: [
@@ -1152,13 +1156,12 @@ export default function Scorekeeper({
               chips: oppActive.map((opp) => ({
                 key: `ft-who-${opp.id}`,
                 label: shortName(opp.name),
-                tone: f.shots ? ("good" as const) : ("neutral" as const),
+                tone: "neutral" as const,
                 onPick: () =>
                   setFollow({
                     grp: f.grp,
                     kind: "shootFT",
                     playerId: opp.id,
-                    remaining: f.shots,
                   }),
               })),
             },
@@ -1167,47 +1170,17 @@ export default function Scorekeeper({
         break;
       }
       case "shootFT": {
-        const label =
-          f.remaining !== null
-            ? `${who} at the line · ${f.remaining} ${f.remaining === 1 ? "FT" : "FTs"} left`
-            : `${who} shooting free throws`;
+        const shoot = (type: "MAKE_FT" | "MISS_FT") => () => {
+          const grp = commit([{ playerId: p.id, type }]);
+          setFollow({ grp, kind: "shootFT", playerId: p.id });
+        };
         out = {
-          title: label,
+          title: `${who} shooting free throws`,
           groups: [
             {
               chips: [
-                {
-                  key: `ft-make-${p.id}`,
-                  label: "FT +1",
-                  tone: "good" as const,
-                  onPick: () => {
-                    const nextGrp = commit([{ playerId: p.id, type: "MAKE_FT" }]);
-                    if (f.remaining === null || f.remaining > 1) {
-                      setFollow({
-                        grp: nextGrp,
-                        kind: "shootFT",
-                        playerId: p.id,
-                        remaining: f.remaining === null ? null : f.remaining - 1,
-                      });
-                    }
-                  },
-                },
-                {
-                  key: `ft-miss-${p.id}`,
-                  label: "FT Miss",
-                  tone: "bad" as const,
-                  onPick: () => {
-                    const nextGrp = commit([{ playerId: p.id, type: "MISS_FT" }]);
-                    if (f.remaining === null || f.remaining > 1) {
-                      setFollow({
-                        grp: nextGrp,
-                        kind: "shootFT",
-                        playerId: p.id,
-                        remaining: f.remaining === null ? null : f.remaining - 1,
-                      });
-                    }
-                  },
-                },
+                { key: `ft-make-${p.id}`, label: "FT +1", tone: "good", onPick: shoot("MAKE_FT") },
+                { key: `ft-miss-${p.id}`, label: "FT Miss", tone: "bad", onPick: shoot("MISS_FT") },
               ],
             },
           ],
@@ -1216,6 +1189,22 @@ export default function Scorekeeper({
       }
     }
     return out.groups.some((g) => g.chips.length > 0) ? out : null;
+  }
+
+  // ---- Bonus and technical free throws -------------------------------------------------------
+
+  const tripNow = !readOnly && !result.over ? trip : null;
+  const tripShooterId = tripNow
+    ? (tripNow.shooterId ?? (ftShooter?.grp === tripNow.grp ? ftShooter.id : null))
+    : null;
+
+  function shootTrip(made: boolean) {
+    if (!tripNow || !tripShooterId) return;
+    const lastShot = tripNow.taken + 1 >= tripNow.shots;
+    const grp = commit([{ playerId: tripShooterId, type: made ? "MAKE_FT" : "MISS_FT" }]);
+    // A missed last free throw is a live ball; after a technical the ball just goes back in.
+    if (lastShot && !made && tripNow.foulType === "FOUL")
+      setFollow({ grp, kind: "rebound", playerId: tripShooterId });
   }
 
   // ---- Late arrivals -------------------------------------------------------------------------
@@ -1255,6 +1244,7 @@ export default function Scorekeeper({
     startFinish(async () => {
       const res = await finishGame(gameId);
       if (!res.ok) setLocalError(res.error);
+      else if (event) router.push(event.href);
       else router.refresh();
     });
   }
@@ -1383,8 +1373,25 @@ export default function Scorekeeper({
 
   return (
     <div
-      className={`space-y-4 ${view === "pad" ? "pb-[26rem]" : view === "quick" ? "pb-44" : ""}`}
+      className={`space-y-4 ${view === "pad" ? "pb-[26rem]" : tripNow ? "pb-80" : view === "quick" ? "pb-44" : ""}`}
     >
+      {event && (
+        <Link
+          href={event.href}
+          className="glass-1 flex min-h-12 items-center justify-between gap-3 rounded-2xl px-4 py-2.5"
+        >
+          <span className="min-w-0">
+            <span className="block truncate text-xs text-muted">
+              {event.name} · {event.label}
+            </span>
+            <span className="block truncate text-sm font-bold">
+              A: {event.teamA} · B: {event.teamB}
+            </span>
+          </span>
+          <span className="shrink-0 text-sm font-semibold text-court-ink">Tournament</span>
+        </Link>
+      )}
+
       {/* Buzzer Beater Celebration Alert */}
       {buzzerBeaterAlert && (
         <div className="glass-1 animate-pulse rounded-2xl border-2 border-amber-400 bg-amber-500/20 p-3 shadow-md">
@@ -1953,7 +1960,7 @@ export default function Scorekeeper({
         <div className="glass-1 flex flex-wrap items-center justify-between gap-3 rounded-2xl !bg-win/15 p-4">
           <div>
             <div className="font-extrabold text-emerald-900">
-              Team {result.winner} wins!
+              {event ? (result.winner === "A" ? event.teamA : event.teamB) : `Team ${result.winner}`} wins!
             </div>
             <div className="text-sm text-muted">
               {gameType === "target"
@@ -2383,7 +2390,7 @@ export default function Scorekeeper({
       )}
 
       {/* Follow-up chips and (in Pad) the action bar sit in the thumb zone, above the bottom nav. */}
-      {!readOnly && (view === "pad" || followNow || saved) && (
+      {!readOnly && (view === "pad" || followNow || saved || tripNow) && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-3xl px-4 md:bottom-4">
           <div className="pointer-events-auto space-y-2">
             {saved && (
@@ -2397,15 +2404,38 @@ export default function Scorekeeper({
                 onDismiss={dismissSaved}
               />
             )}
-            {follow && followNow && (
+            {tripNow && (
+              <FreeThrowCard
+                title={`${TEAM_STYLE[tripNow.shootingTeam].label} shoots ${tripNow.shots} free throw${tripNow.shots === 1 ? "" : "s"}`}
+                detail={
+                  tripNow.foulType === "TECH"
+                    ? `Technical foul on ${shortName(nameOf(tripNow.foulerId))}`
+                    : `Bonus · foul on ${shortName(nameOf(tripNow.foulerId))}, team foul ${tripNow.teamFouls}`
+                }
+                shots={tripNow.shots}
+                taken={tripNow.taken}
+                players={active(tripNow.shootingTeam).map((p) => ({
+                  id: p.id,
+                  name: shortName(p.name),
+                }))}
+                shooter={
+                  tripShooterId
+                    ? { id: tripShooterId, name: shortName(nameOf(tripShooterId)) }
+                    : null
+                }
+                onShooter={(id) => setFtShooter(id ? { grp: tripNow.grp, id } : null)}
+                onShots={(n) => setFtShots((m) => ({ ...m, [tripNow.grp]: n }))}
+                onShot={shootTrip}
+                onSkip={() => setFtShots((m) => ({ ...m, [tripNow.grp]: tripNow.taken }))}
+              />
+            )}
+            {!tripNow && follow && followNow && (
               <FollowUp
                 stamp={follow.grp}
                 title={followNow.title}
                 groups={followNow.groups}
                 sticky={
-                  follow.kind === "rebound" ||
-                  follow.kind === "shootFT" ||
-                  (follow.kind === "foulShooter" && follow.shots !== null)
+                  follow.kind === "rebound" || follow.kind === "shootFT"
                 }
                 onDismiss={dismissFollow}
               />

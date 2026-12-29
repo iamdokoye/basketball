@@ -104,6 +104,126 @@ export function FollowUp({
   );
 }
 
+/**
+ * Free throws owed after a bonus or technical foul. Stays up until they are shot, waved off, or play
+ * goes on, so it can't be lost to a paused clock or a sub.
+ */
+export function FreeThrowCard({
+  title,
+  detail,
+  shots,
+  taken,
+  players,
+  shooter,
+  onShooter,
+  onShots,
+  onShot,
+  onSkip,
+}: {
+  title: string;
+  detail: string;
+  shots: number;
+  taken: number;
+  players: { id: number; name: string }[];
+  shooter: { id: number; name: string } | null;
+  onShooter: (id: number | null) => void;
+  onShots: (n: number) => void;
+  onShot: (made: boolean) => void;
+  onSkip: () => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={title}
+      className="glass-3 sheet-up space-y-3 rounded-3xl !bg-paper/95 p-4 shadow-lg ring-2 ring-win/40"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-base font-extrabold leading-tight">{title}</div>
+          <div className="text-xs font-medium text-muted">{detail}</div>
+        </div>
+        <button
+          type="button"
+          onClick={onSkip}
+          className="-mr-1 -mt-1 h-10 shrink-0 rounded-full px-3 text-xs font-semibold text-muted active:bg-black/5"
+        >
+          {taken > 0 ? "End trip" : "No free throws"}
+        </button>
+      </div>
+
+      {shooter ? (
+        <>
+          <div className="flex items-center justify-between gap-2 text-sm font-bold">
+            <span className="min-w-0 truncate">
+              {shooter.name} · shot {taken + 1} of {shots}
+            </span>
+            {taken === 0 && (
+              <button
+                type="button"
+                onClick={() => onShooter(null)}
+                className="h-9 shrink-0 rounded-full px-3 text-xs font-semibold text-court-ink active:bg-black/5"
+              >
+                Change shooter
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onShot(true)}
+              className={`h-14 rounded-2xl text-base font-extrabold active:scale-95 ${TONE.good}`}
+            >
+              Made +1
+            </button>
+            <button
+              type="button"
+              onClick={() => onShot(false)}
+              className={`h-14 rounded-2xl text-base font-extrabold active:scale-95 ${TONE.bad}`}
+            >
+              Missed
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="space-y-1.5">
+          <div className="label text-muted">Who shoots?</div>
+          <div className="grid grid-cols-2 gap-2">
+            {players.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onShooter(p.id)}
+                className={`h-12 truncate rounded-2xl px-3 text-sm font-bold active:scale-95 ${TONE.good}`}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {taken === 0 && (
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+          <span className="mr-1">Shots</span>
+          {[1, 2, 3].map((n) => (
+            <button
+              key={n}
+              type="button"
+              aria-pressed={shots === n}
+              onClick={() => onShots(n)}
+              className={`h-9 w-11 rounded-full font-bold ${
+                shots === n ? "bg-ink text-paper" : "bg-black/[0.05] text-ink"
+              }`}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** How long the "Saved" message (with its Undo) stays up. */
 export const SAVED_MS = 5_000;
 

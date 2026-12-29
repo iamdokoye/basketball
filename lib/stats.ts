@@ -382,6 +382,12 @@ export function describeGroup(events: GameEvent[], nameOf: (id: number) => strin
   }
   if (stl) return `${nameOf(stl.playerId)} steal${tov ? ` from ${nameOf(tov.playerId)}` : ""}`;
 
+  const missedFt = find("MISS_FT");
+  if (missedFt && (reb || find("OOB")))
+    return `${nameOf(missedFt.playerId)} missed a free throw, ${
+      reb ? `${reb.type === "OREB" ? "off" : "def"} reb ${nameOf(reb.playerId)}` : "out of bounds"
+    }`;
+
   const labels: Partial<Record<EventType, string>> = {
     MAKE_FT: "made a free throw",
     MISS_FT: "missed a free throw",

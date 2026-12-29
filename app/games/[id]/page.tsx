@@ -34,6 +34,9 @@ import { buildGameHistoryInsights } from "@/lib/gameHistory";
 import { GamePlayHistory } from "@/app/components/GamePlayHistory";
 import GameAdminActions from "./GameAdminActions";
 import Scorekeeper from "./Scorekeeper";
+import { TournamentBanner } from "./TournamentBanner";
+import { teamById } from "@/lib/tournaments";
+import { tournamentForGame } from "@/lib/tournamentStore";
 import { parseScoreMode, SCORE_MODE_COOKIE } from "./scoreModeShared";
 
 export const dynamic = "force-dynamic";
@@ -79,7 +82,11 @@ export default async function GamePage({
   const { id } = await params;
   // ?watch=1 opens a live game as a spectator, even for someone who is allowed to score.
   const spectating = (await searchParams).watch === "1";
-  const [game, access] = await Promise.all([getGame(Number(id)), getAccess()]);
+  const [game, access, event] = await Promise.all([
+    getGame(Number(id)),
+    getAccess(),
+    tournamentForGame(Number(id)),
+  ]);
   if (!game) notFound();
 
   if (game.status === "live") {
@@ -110,6 +117,15 @@ export default async function GamePage({
         windowLabel={access.windowLabel}
         opensAt={access.opensAt}
         serverNow={access.now}
+        event={
+          event && {
+            href: `/tournaments/${event.tournament.id}`,
+            name: event.tournament.name,
+            label: event.match.label,
+            teamA: teamById(event.tournament, event.match[event.match.swapped ? "teamBId" : "teamAId"])?.name ?? "Team A",
+            teamB: teamById(event.tournament, event.match[event.match.swapped ? "teamAId" : "teamBId"])?.name ?? "Team B",
+          }
+        }
         initialMode={parseScoreMode((await cookies()).get(SCORE_MODE_COOKIE)?.value)}
       />
     );
@@ -207,6 +223,7 @@ export default async function GamePage({
           <CourtAudioControls />
         </div>
       </div>
+      {event && <TournamentBanner {...event} />}
       <div className="glass-2 rounded-3xl p-5">
         <div className="label flex items-center justify-between text-muted">
           <span>{formatDate(game.playedAt)} · Final</span>

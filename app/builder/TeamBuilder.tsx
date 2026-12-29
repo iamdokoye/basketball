@@ -333,19 +333,29 @@ export function TeamBuilder({
                     </Link>
                   )}
                   {numTeams >= 3 && (
-                    <Link
-                      href={`/tournaments?teams=${encodeURIComponent(
-                        JSON.stringify(
-                          balanceResult.teams.map((t) => ({
-                            name: t.name,
-                            playerIds: t.playerIds,
-                          })),
-                        ),
-                      )}`}
-                      className="inline-flex items-center gap-1 rounded-xl bg-court-ink px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:opacity-90 transition"
-                    >
-                      King of the Court →
-                    </Link>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {(
+                        [
+                          ["king_of_court", "King of the Court →"],
+                          ["round_robin", "Round robin →"],
+                        ] as const
+                      ).map(([format, label]) => (
+                        <Link
+                          key={format}
+                          href={`/tournaments/new?format=${format}&teams=${encodeURIComponent(
+                            JSON.stringify(
+                              balanceResult.teams.map((t) => ({
+                                name: t.name,
+                                playerIds: t.playerIds,
+                              })),
+                            ),
+                          )}`}
+                          className="inline-flex items-center gap-1 rounded-xl bg-court-ink px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:opacity-90 transition"
+                        >
+                          {label}
+                        </Link>
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>
