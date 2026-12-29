@@ -199,6 +199,7 @@ export function computePlayerAttributeProfiles(
     sTov: number;
     sPf: number;
     sDefl: number;
+    sPm: number;
   };
 
   const empty = (): Acc => ({
@@ -222,6 +223,7 @@ export function computePlayerAttributeProfiles(
     sTov: 0,
     sPf: 0,
     sDefl: 0,
+    sPm: 0,
   });
 
   const accById = new Map<number, Acc>(players.map((p) => [p.id, empty()]));
@@ -256,6 +258,7 @@ export function computePlayerAttributeProfiles(
       a.sTov += l.tov * len;
       a.sPf += l.pf * len;
       a.sDefl += l.defl * len;
+      a.sPm += l.plusMinus * Math.min(1, len);
     }
   }
 
@@ -277,6 +280,7 @@ export function computePlayerAttributeProfiles(
   let totTov = 0;
   let totPf = 0;
   let totDefl = 0;
+  let totPm = 0;
 
   for (const a of accById.values()) {
     tot2m += a.fg2m;
@@ -296,6 +300,7 @@ export function computePlayerAttributeProfiles(
     totTov += a.sTov;
     totPf += a.sPf;
     totDefl += a.sDefl;
+    totPm += a.sPm;
   }
 
   const lg = {
@@ -314,6 +319,7 @@ export function computePlayerAttributeProfiles(
     tov: totW > 0 ? totTov / totW : 1.2,
     pf: totW > 0 ? totPf / totW : 0.42,
     defl: totW > 0 ? totDefl / totW : 0.1,
+    pm: totW > 0 ? totPm / totW : 0.0,
   };
 
   const out = new Map<number, PlayerAttributeProfile>();
@@ -352,6 +358,7 @@ export function computePlayerAttributeProfiles(
       const blkRate = (a.sBlk + PRIOR_GAMES * lg.blk) / (w + PRIOR_GAMES);
       const deflRate = (a.sDefl + PRIOR_GAMES * lg.defl) / (w + PRIOR_GAMES);
       const pfRate = (a.sPf + PRIOR_GAMES * lg.pf) / (w + PRIOR_GAMES);
+      const pmRate = (a.sPm + PRIOR_GAMES * lg.pm) / (w + PRIOR_GAMES);
 
       // Height adjustment for Jump when height is known (shorter players blocking/rebounding get a boost).
       const heightOffset = p.heightCm ? clamp((180 - p.heightCm) * 0.04, -0.8, 0.8) : 0;
@@ -393,7 +400,10 @@ export function computePlayerAttributeProfiles(
         ),
         blocks: round1(
           clamp(
-            BASELINE + (blkRate - lg.blk) * 5.0 + (drebRate - lg.dreb) * 0.9,
+            BASELINE +
+              (blkRate - lg.blk) * 5.0 +
+              (drebRate - lg.dreb) * 0.9 +
+              (pmRate - lg.pm) * 0.08,
             1,
             10,
           ),
@@ -401,9 +411,11 @@ export function computePlayerAttributeProfiles(
         perimDef: round1(
           clamp(
             BASELINE +
-              (stlRate - lg.stl) * 2.8 +
-              (deflRate - lg.defl) * 3.0 -
-              (pfRate - lg.pf) * 1.0,
+              (stlRate - lg.stl) * 2.4 +
+              (deflRate - lg.defl) * 2.6 +
+              (pmRate - lg.pm) * 0.25 +
+              (drebRate - lg.dreb) * 0.4 -
+              (pfRate - lg.pf) * 0.35,
             1,
             10,
           ),
@@ -413,8 +425,9 @@ export function computePlayerAttributeProfiles(
             BASELINE +
               (stlRate - lg.stl) * 2.0 +
               (deflRate - lg.defl) * 1.5 +
-              (ptsRate - lg.pts) * 0.2 -
-              (pfRate - lg.pf) * 0.6,
+              (ptsRate - lg.pts) * 0.2 +
+              (pmRate - lg.pm) * 0.08 -
+              (pfRate - lg.pf) * 0.2,
             1,
             10,
           ),
@@ -425,8 +438,9 @@ export function computePlayerAttributeProfiles(
               (stlRate - lg.stl) * 2.2 +
               (deflRate - lg.defl) * 2.0 +
               (orebRate - lg.oreb) * 0.8 +
-              (astRate - lg.ast) * 0.4 -
-              (pfRate - lg.pf) * 0.8,
+              (astRate - lg.ast) * 0.4 +
+              (pmRate - lg.pm) * 0.08 -
+              (pfRate - lg.pf) * 0.3,
             1,
             10,
           ),
