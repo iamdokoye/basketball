@@ -40,7 +40,7 @@ export function MatchHistoryList({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-1">
         <div className="flex items-center gap-2">
           <h2 className="label text-ink font-black">
-            Match History ({filteredGames.length}
+            Games ({filteredGames.length}
             {filteredGames.length !== games.length ? ` of ${games.length}` : ""})
           </h2>
         </div>
@@ -88,7 +88,7 @@ export function MatchHistoryList({
                 : "bg-black/[0.05] text-muted hover:text-ink"
             }`}
           >
-            🔥 Close Games (≤3 pts)
+            Close games
           </button>
 
           {/* Player Search Input */}
@@ -97,7 +97,8 @@ export function MatchHistoryList({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search player..."
+              placeholder="Search player"
+              aria-label="Search by player"
               className="w-32 sm:w-36 rounded-xl bg-black/[0.05] px-2.5 py-1 text-xs font-semibold text-ink placeholder-muted focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-court-ink"
             />
             {searchQuery && (

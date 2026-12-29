@@ -1,3 +1,4 @@
+import { BackLink } from "@/app/components/PageHeader";
 import Link from "next/link";
 import { getAccess } from "@/lib/access";
 import { leagueTimeZone } from "@/lib/format";
@@ -5,6 +6,7 @@ import { listPlayers } from "@/lib/queries";
 import ImportGameForm from "./ImportGameForm";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Import a game" };
 
 /** Today's date in the league timezone as YYYY-MM-DD (en-CA formats it that way). */
 function todayInLeagueZone(): string {
@@ -35,13 +37,8 @@ export default async function ImportGamePage() {
   const players = (await listPlayers()).filter((p) => !p.archived);
   return (
     <div className="space-y-4">
-      <Link
-        href="/games"
-        className="px-1 text-sm font-semibold text-muted hover:underline"
-      >
-        ← All games
-      </Link>
-      <h1 className="px-1 text-[32px] font-extrabold leading-[38px] tracking-tight">
+      <BackLink href="/games" label="Results" />
+      <h1 className="px-1 text-[28px] font-extrabold leading-9 tracking-tight">
         Import a game
       </h1>
       <ImportGameForm

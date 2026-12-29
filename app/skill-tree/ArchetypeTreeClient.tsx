@@ -185,18 +185,10 @@ export function ArchetypeTreeClient({
       <section className="glass-2 relative overflow-hidden rounded-3xl p-5 sm:p-7">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-3xl" aria-hidden>
-                🌳
-              </span>
-              <h1 className="text-2xl font-black tracking-tight text-ink sm:text-3xl">
-                Archetype Skill Tree
-              </h1>
-            </div>
-            <p className="mt-1 max-w-2xl text-xs font-medium leading-relaxed text-muted sm:text-sm">
-              Explore all {TOTAL_ARCHETYPES} playstyle archetypes on the expanded tree canvas. Hover over any{" "}
-              <strong className="text-court-ink">player dot</strong> on the branches to inspect
-              who is stationed there, their completion percentage, and what they need to level up!
+            <h1 className="text-[28px] font-extrabold leading-9 tracking-tight">Playstyles</h1>
+            <p className="mt-1 max-w-prose text-sm text-muted">
+              There are {TOTAL_ARCHETYPES} playstyles, each unlocked by your stats. Tap a player on the tree to see
+              their style and what they need for the next level.
             </p>
           </div>
 
@@ -240,7 +232,7 @@ export function ArchetypeTreeClient({
                 }`}
               >
                 <span>🌳</span>
-                <span>Graphical Tree</span>
+                <span>Tree</span>
               </button>
               <button
                 type="button"
@@ -252,7 +244,7 @@ export function ArchetypeTreeClient({
                 }`}
               >
                 <span>📋</span>
-                <span>Table Tree</span>
+                <span>Table</span>
               </button>
             </div>
           </div>
@@ -301,7 +293,7 @@ export function ArchetypeTreeClient({
           {/* Archetypes Discovered */}
           <div className="glass-1 flex flex-col justify-between rounded-2xl p-3.5">
             <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-muted">
-              <span>Archetypes Discovered</span>
+              <span>Playstyles unlocked</span>
               <span>
                 {unlockedArchetypeCount} / {TOTAL_ARCHETYPES}
               </span>
@@ -312,7 +304,7 @@ export function ArchetypeTreeClient({
               </span>
               <div>
                 <div className="text-base font-black text-ink">
-                  {Math.round((unlockedArchetypeCount / TOTAL_ARCHETYPES) * 100)}% of Tree Unlocked
+                  {Math.round((unlockedArchetypeCount / TOTAL_ARCHETYPES) * 100)}% unlocked
                 </div>
                 <div className="text-[11px] font-medium text-muted">
                   Across {totalActivePlayers} active players
@@ -334,7 +326,7 @@ export function ArchetypeTreeClient({
           {/* Tier Census Breakdown */}
           <div className="glass-1 flex flex-col justify-between rounded-2xl p-3.5 sm:col-span-2 lg:col-span-1">
             <div className="text-[11px] font-black uppercase tracking-wider text-muted">
-              League Tier Distribution
+              Players per tier
             </div>
             <div className="mt-2 flex items-center gap-1.5 text-xs font-extrabold">
               <span className="text-emerald-700">T4: {tierCounts[4] ?? 0}</span>
@@ -1705,7 +1697,7 @@ function TableTreeView({
                     <thead>
                       <tr className="border-b border-black/[0.06] bg-black/[0.02] text-[10px] font-black uppercase tracking-wider text-muted">
                         <th className="px-4 py-2.5">Player</th>
-                        <th className="px-4 py-2.5">Current Archetype</th>
+                        <th className="px-4 py-2.5">Playstyle</th>
                         <th className="px-4 py-2.5">Active Road Target</th>
                         <th className="px-4 py-2.5 min-w-[150px]">Road Progress</th>
                         <th className="px-4 py-2.5 min-w-[200px]">What It Takes</th>

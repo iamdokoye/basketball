@@ -28,7 +28,7 @@ export function buildDigest(opts: {
   if (games.length === 0) return null;
 
   const out: string[] = [
-    "🏀 Pickup League · Weekly digest",
+    "🏀 Pickup League · Weekly recap",
     `${week.label} · ${plural(games.length, "game")}`,
     "",
     "RESULTS",

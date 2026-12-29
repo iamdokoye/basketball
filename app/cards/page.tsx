@@ -19,13 +19,15 @@ import { AwardCard, CardBack } from "@/app/components/AwardCard";
 import { AwardCardTable } from "@/app/components/AwardCardTable";
 import { Countdown } from "@/app/components/Countdown";
 import { AdminDisclaimerBanner } from "@/app/components/AdminDisclaimer";
+import { PageHeader } from "@/app/components/PageHeader";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Title cards" };
 
 const INTRO: Record<Tier, string> = {
-  week: "The stat leaders of each game day, revealed after the session. Every title has a bigger version for the month and the year.",
-  month: "Who led each finished month. Same stats, bigger names. A month's cards drop once it is over.",
-  year: "The legends of each finished year: the same stat leaders over a full calendar year, revealed when the year ends.",
+  week: "The stat leaders of each game day, revealed after the session.",
+  month: "Who led each stat over a finished month. Revealed when the month ends.",
+  year: "Who led each stat over a finished year. Revealed when the year ends.",
 };
 
 function hourLabel(h: number) {
@@ -85,10 +87,7 @@ export default async function CardsPage({
 
   return (
     <div className="space-y-5">
-      <div className="space-y-1 px-1">
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">Cards</h1>
-        <p className="text-sm text-muted">{INTRO[tier]}</p>
-      </div>
+      <PageHeader title="Title cards" description={INTRO[tier]} />
 
       <nav
         aria-label="Level"

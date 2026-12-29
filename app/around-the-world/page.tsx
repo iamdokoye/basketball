@@ -4,7 +4,7 @@ import { AroundTheWorldGame } from "./AroundTheWorldGame";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Around the World | Shooting Drill & Mini-Game",
+  title: "Around the World",
   description:
     "Interactive Around the World court mini-game: Classic Chance It or Stay on Miss modes, live half-court map, and spot progression tracking.",
 };

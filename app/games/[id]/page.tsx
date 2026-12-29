@@ -11,6 +11,8 @@ import { buildRecap } from "@/lib/recap";
 import { formatDate } from "@/lib/format";
 import { BoxScoreTable } from "@/app/components/BoxScore";
 import { Avatar } from "@/app/components/Avatar";
+import { BackLink } from "@/app/components/PageHeader";
+import { ViewTabs } from "@/app/components/ViewTabs";
 import { GameMomentumChart } from "@/app/components/GameMomentumChart";
 import { LiveWinProbability } from "@/app/components/LiveWinProbability";
 import { ShareRecap } from "@/app/components/ShareRecap";
@@ -192,12 +194,7 @@ export default async function GamePage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 px-1">
-        <Link
-          href="/games"
-          className="text-sm font-semibold text-muted hover:underline"
-        >
-          ← All games
-        </Link>
+        <BackLink href="/games" label="Results" />
         <div className="flex items-center gap-2">
           {!access.isAdmin && access.adminConfigured && (
             <Link
@@ -240,6 +237,14 @@ export default async function GamePage({
 
       {access.isAdmin && <GameAdminActions gameId={game.id} />}
 
+      <ViewTabs
+        label="Game"
+        tabs={[
+          {
+            id: "box",
+            label: "Box score",
+            content: (
+              <>
       {quarterScores.length > 0 && (
         <div className="glass-2 space-y-2 overflow-hidden rounded-2xl p-4">
           <div className="label text-muted">Score by quarter</div>
@@ -279,42 +284,6 @@ export default async function GamePage({
               </tbody>
             </table>
           </div>
-        </div>
-      )}
-
-      {clock.started && (
-        <div className="glass-1 space-y-2.5 rounded-3xl p-4">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="label">Game time</h2>
-            <span className="tabular text-2xl font-extrabold leading-7">
-              {formatClock(clock.gameMs(lastAt))}
-            </span>
-          </div>
-          {clock.timeouts.length > 0 && (
-            <ul className="hairline divide-y divide-black/[0.06] border-t">
-              {clock.timeouts.map((t) => (
-                <li
-                  key={t.grp}
-                  className="flex items-center justify-between gap-3 py-2 text-sm"
-                >
-                  <span className="font-semibold">
-                    Timeout · {t.team ? `Team ${t.team}` : "?"}
-                    {t.playerId > 0 && (
-                      <span className="font-medium text-muted">
-                        {" "}
-                        · called by {nameOf(t.playerId)}
-                      </span>
-                    )}
-                  </span>
-                  {t.endedAt !== null && (
-                    <span className="tabular text-xs font-semibold text-muted">
-                      {formatClock(t.endedAt - t.at)}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       )}
 
@@ -371,22 +340,49 @@ export default async function GamePage({
         </div>
       )}
 
-      {onFire.length > 0 && (
-        <div className="glass-1 flex items-center justify-between rounded-2xl p-3 px-4 text-xs font-bold">
-          <span className="flex items-center gap-1.5 text-rose-700">
-            <span className="animate-pulse">🔥</span>
-            <span>Hot Hand / On Fire Streaks:</span>
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {onFire.map((p) => (
-              <span key={p.playerId} className="rounded-full bg-rose-500/10 px-2 py-0.5 text-rose-700">
-                {p.playerName} ({p.streak} straight makes · {p.ptsInStreak} pts)
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
+      <BoxScoreTable
+        lines={game.lines}
+        team="A"
+        pogId={pog?.line.playerId}
+        svpId={svp?.line.playerId}
+        target={game.target}
+        winBy={game.winBy}
+        gameType={game.gameType}
+        quarterMinutes={game.quarterMinutes}
+        quarterCount={game.quarterCount}
+        advanced={advancedLines}
+      />
+      <BoxScoreTable
+        lines={game.lines}
+        team="B"
+        pogId={pog?.line.playerId}
+        svpId={svp?.line.playerId}
+        target={game.target}
+        winBy={game.winBy}
+        gameType={game.gameType}
+        quarterMinutes={game.quarterMinutes}
+        quarterCount={game.quarterCount}
+        advanced={advancedLines}
+      />
 
+      {recap && <ShareRecap text={recap} path={`/games/${game.id}`} />}
+
+      <ShareBoxScore
+        data={boxImage}
+        text={
+          recap ??
+          `Team A ${game.score.A} – ${game.score.B} Team B`
+        }
+        path={`/games/${game.id}`}
+      />
+              </>
+            ),
+          },
+          {
+            id: "analysis",
+            label: "Analysis",
+            content: (
+              <>
       <LiveWinProbability
         scoreA={game.score.A}
         scoreB={game.score.B}
@@ -414,16 +410,21 @@ export default async function GamePage({
 
       {momentum && <GameMomentumChart momentum={momentum} />}
 
-      {recap && <ShareRecap text={recap} path={`/games/${game.id}`} />}
-
-      <ShareBoxScore
-        data={boxImage}
-        text={
-          recap ??
-          `Team A ${game.score.A} – ${game.score.B} Team B`
-        }
-        path={`/games/${game.id}`}
-      />
+      {onFire.length > 0 && (
+        <div className="glass-1 flex items-center justify-between rounded-2xl p-3 px-4 text-xs font-bold">
+          <span className="flex items-center gap-1.5 text-rose-700">
+            <span className="animate-pulse">🔥</span>
+            <span>Hot Hand / On Fire Streaks:</span>
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {onFire.map((p) => (
+              <span key={p.playerId} className="rounded-full bg-rose-500/10 px-2 py-0.5 text-rose-700">
+                {p.playerName} ({p.streak} straight makes · {p.ptsInStreak} pts)
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {gameShots.taggedFga > 0 && (
         <div className="space-y-3">
@@ -446,35 +447,58 @@ export default async function GamePage({
           />
         </div>
       )}
-
-      <BoxScoreTable
-        lines={game.lines}
-        team="A"
-        pogId={pog?.line.playerId}
-        svpId={svp?.line.playerId}
-        target={game.target}
-        winBy={game.winBy}
-        gameType={game.gameType}
-        quarterMinutes={game.quarterMinutes}
-        quarterCount={game.quarterCount}
-        advanced={advancedLines}
-      />
-      <BoxScoreTable
-        lines={game.lines}
-        team="B"
-        pogId={pog?.line.playerId}
-        svpId={svp?.line.playerId}
-        target={game.target}
-        winBy={game.winBy}
-        gameType={game.gameType}
-        quarterMinutes={game.quarterMinutes}
-        quarterCount={game.quarterCount}
-        advanced={advancedLines}
-      />
+              </>
+            ),
+          },
+          {
+            id: "plays",
+            label: "Play by play",
+            content: (
+              <>
+      {clock.started && (
+        <div className="glass-1 space-y-2.5 rounded-3xl p-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="label">Game time</h2>
+            <span className="tabular text-2xl font-extrabold leading-7">
+              {formatClock(clock.gameMs(lastAt))}
+            </span>
+          </div>
+          {clock.timeouts.length > 0 && (
+            <ul className="hairline divide-y divide-black/[0.06] border-t">
+              {clock.timeouts.map((t) => (
+                <li
+                  key={t.grp}
+                  className="flex items-center justify-between gap-3 py-2 text-sm"
+                >
+                  <span className="font-semibold">
+                    Timeout · {t.team ? `Team ${t.team}` : "?"}
+                    {t.playerId > 0 && (
+                      <span className="font-medium text-muted">
+                        {" "}
+                        · called by {nameOf(t.playerId)}
+                      </span>
+                    )}
+                  </span>
+                  {t.endedAt !== null && (
+                    <span className="tabular text-xs font-semibold text-muted">
+                      {formatClock(t.endedAt - t.at)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <GamePlayHistory
         insights={buildGameHistoryInsights(game)}
         teamNames={{ A: "Team A", B: "Team B" }}
+      />
+              </>
+            ),
+          },
+        ]}
       />
     </div>
   );

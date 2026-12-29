@@ -7,7 +7,7 @@ import { TeamBuilder } from "./TeamBuilder";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Fair Team Builder & Captains Draft",
+  title: "Team builder",
   description: "Check in today's run, auto-balance fair 3v3 teams with chemistry synergy, or run a live captains snake draft.",
 };
 

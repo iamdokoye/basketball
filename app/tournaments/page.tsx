@@ -5,7 +5,7 @@ import { TournamentHub } from "./TournamentHub";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Tournament Hub & King of the Court",
+  title: "Tournaments",
   description: "Live tournament brackets, King of the Court rotation, and championship gold-medal games for pickup basketball.",
 };
 

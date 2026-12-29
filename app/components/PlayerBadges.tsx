@@ -60,14 +60,14 @@ export function PlayerBadges({
     <section className="space-y-4">
       {/* View Switcher Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-        <div className="label text-court-ink">Playstyle Archetype</div>
+        <div className="label text-court-ink">Playstyle</div>
         <div className="flex items-center gap-2">
           <Link
             href={playerId ? `/skill-tree?player=${playerId}` : "/skill-tree"}
             className="flex items-center gap-1 rounded-lg bg-court-ink/10 px-2.5 py-1 text-xs font-bold text-court-ink ring-1 ring-inset ring-court-ink/20 transition-all hover:bg-court-ink hover:text-white"
           >
             <span>🌳</span>
-            <span>Skill Tree</span>
+            <span>All playstyles</span>
           </Link>
           {viewData && (
             <div className="flex rounded-xl bg-black/[0.05] p-0.5 text-xs">
@@ -148,7 +148,7 @@ export function PlayerBadges({
       {current.nextUpgrades && current.nextUpgrades.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center justify-between px-1">
-            <div className="label text-court-ink">Next Archetype Upgrades</div>
+            <div className="label text-court-ink">Next playstyles to unlock</div>
             <span className="text-[11px] font-semibold text-muted">
               Evolve your playstyle
             </span>

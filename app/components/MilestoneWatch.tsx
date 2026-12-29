@@ -16,9 +16,9 @@ export function MilestoneWatch({
           <span className="text-base" aria-hidden>
             🎯
           </span>
-          <h2 className="label">Milestone Watch</h2>
+          <h2 className="label">Coming up</h2>
         </div>
-        <span className="text-xs font-semibold text-muted">Approaching history</span>
+        <span className="text-xs font-semibold text-muted">Closest milestones</span>
       </div>
 
       <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

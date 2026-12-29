@@ -14,7 +14,23 @@ cp .env.example .env.local   # then fill in SUPABASE_URL and SUPABASE_SERVICE_RO
 npm run dev
 ```
 
-Add your friends under **Players**, then **Start a game**.
+Add your friends under **Players**, then **Play → Start a game**.
+
+## How the app is laid out
+
+Five sections, the same on phones (bottom bar) and desktop (header). Each has tabs for the screens inside it:
+
+| Section | Screens |
+|---|---|
+| **Home** | What to do now, your rank, latest games, this week's MVP, top players |
+| **Play** | Start (`/play`), Team builder, Tournaments, Shooting (Around the World) |
+| **Games** | Results, Weekly recap (`/digest`), Title cards (`/cards`) |
+| **League** | Rankings, Standings, Awards (`/mvp`), Records |
+| **Players** | Roster, Compare, Duos & rivals (`/chemistry`), Playstyles (`/skill-tree`) |
+
+The **?** in the header opens `/guide`, which explains the week, the sections and the terms. The person icon opens your own page.
+
+The map lives in `lib/nav.ts`: add a screen there and it appears in the tabs and the guide. Every page starts with `PageHeader`, long pages are split with `ViewTabs`, and less-used options go in `Filters` (all in `app/components/`).
 
 ## Deploy so everyone can see it
 
@@ -48,7 +64,7 @@ ADMIN_PASSWORD=<choose a long, unique password>
 # LEAGUE_WINDOW_GRACE_MIN=0              keep scoring open this many minutes after the window ends
 ```
 
-Sign in at `/admin` (the pill in the header). The session lasts 30 days on that device, and changing `ADMIN_PASSWORD` signs everyone out. If `ADMIN_PASSWORD` is unset nobody can sign in as admin. The rules are enforced on the server in every action, not just by hiding buttons.
+Sign in at `/admin` (linked at the bottom of the guide). The session lasts 30 days on that device, and changing `ADMIN_PASSWORD` signs everyone out. If `ADMIN_PASSWORD` is unset nobody can sign in as admin. The rules are enforced on the server in every action, not just by hiding buttons.
 
 A game that is still running when the window closes can't be saved to by the public, so set `LEAGUE_WINDOW_GRACE_MIN` if games tend to run over.
 
@@ -87,7 +103,7 @@ Also run `supabase/migrations/20261107000001_rls_hardening.sql`. It turns on Row
 
 ## Your page (who is this device?)
 
-- **Pick your name once:** tap the person icon in the header (or open `/me`) and choose your name. This device then remembers you: the icon becomes your initials, and **My page** (`/me`) shows your rank and rating, your last game, trophies, milestone progress, rating trend, recent games, badges and scouting report, plus a banner if you're in a live game. **Not you? Switch** at the bottom forgets the choice.
+- **Pick your name once:** tap the person icon in the header (or open `/me`) and choose your name. This device then remembers you: the icon becomes your initials, and **your page** (`/me`) shows your rank and rating, your last game, trophies, milestone progress, rating trend, recent games, badges and scouting report, plus a banner if you're in a live game. **Not you? Switch** at the bottom forgets the choice.
 - **No accounts and no password.** It only personalises what you see. It grants no permissions: scoring and admin still follow the open window and the admin password, and every stat shown is already public. Anyone can pick any name, the same trust model as scoring.
 - **How it stays put:** a signed, HTTP-only cookie (`pl_me`) lasts 400 days (the most Chrome allows) and is renewed whenever it is more than 2 weeks old, so anyone who opens the app now and then never expires. A copy of the player id is also kept in the browser's local storage; if the browser drops the cookie but keeps that, the cookie is restored on the next visit. In an installed app the browser is asked not to evict the site's storage. Archiving a player signs their devices out.
 - **Installed app on iPhone:** the Home Screen app and Safari keep separate cookies and storage, so the installed app starts unclaimed. Pick your name once inside it. Android Chrome and desktop installs share the browser's cookies and need nothing extra.
@@ -139,7 +155,7 @@ If unset, the app gracefully falls back to browser-native speech recognition (Ch
 
 ## Title cards
 
-After a game session, every stat leader gets a trading card with a title, and the title gets bigger the longer the stretch they led. See them at **Cards** (Home has a strip of the latest week's cards).
+After a game session, every stat leader gets a trading card with a title, and the title gets bigger the longer the stretch they led. See them under **Games → Title cards**.
 
 | Card | Week | Month | Year |
 |---|---|---|---|
@@ -165,9 +181,9 @@ After a game session, every stat leader gets a trading card with a title, and th
 - **Retro arcade court audio & soundboard:** Synthesized entirely in the browser with the Web Audio API (zero audio files to download or host). Automatically plays snappy swish sounds on makes, metallic rim clanks on misses, flame whooshes on heat checks, and classic arcade buzzers on game-winners. Features a floating soundboard with instant mute toggle.
 - **One-time SQL:** run `supabase/migrations/20261107000000_shot_locations.sql` in the Supabase SQL Editor to store shot locations. Until then a shot from the court pad still saves; only its spot is dropped. (The older `20261026000000_shot_zones.sql` table is no longer used.)
 
-## Tale of the tape, team builder & tournaments
+## Compare, team builder & tournaments
 
-- **Tale of the tape (`/compare`):** Head-to-head rivalry comparison between any two players.
+- **Compare (`/compare`):** Head-to-head rivalry comparison between any two players.
   - **Direct matchup record:** Wins against each other, head-to-head points per game, score margins, and full direct match history log.
   - **Teammate synergy:** Record, win percentage, and chemistry when playing together on the same squad.
   - **Side-by-side stat battle:** Direct category-by-category showdown across PER rating, win rate, PPG, RPG, APG, SPG, BPG, TS%, 3P%, clutch points, and plus/minus with leaders highlighted.
@@ -187,17 +203,18 @@ After a game session, every stat leader gets a trading card with a title, and th
 ## Seasons, standings, clutch and the weekly digest
 
 - **Seasons** are worked out from each game's date, so nothing is stored and nothing needs resetting: the first game of a new season opens it, and the old one keeps its table. `LEAGUE_SEASON` sets the length: `year` (default), `half` (Jan-Jun, Jul-Dec) or `quarter`. Changing it re-sorts every past game into the new seasons.
-- **Standings** (`/standings`, linked from Home and Rankings): wins, losses, win rate, rating, plus/minus, last five results and the current streak, for one season or all time. Ranked by win rate, then wins, then rating; players need 3 games in the season to be ranked. **Rankings** has the same season picker and shows the current season by default.
-- **Season honours:** when a season is over, its best win rate earns **Season champion** and its best rating **Season MVP** on the trophy shelf (same 3-game rule).
+- **Standings** (`/standings`, under League): wins, losses, win rate, rating, plus/minus, last five results and the current streak, for one season or all time. Ranked by win rate, then wins, then rating; players need 3 games in the season to be ranked. **Rankings** has the same season picker and shows the current season by default.
+- **Season honours:** when a season is over, its best win rate earns **Season champion** and its best rating **Season MVP** on the trophy shelf (Season champion uses the same rule as the Champion award; Season MVP needs 40% of the busiest player's games).
 - **Clutch** (`/records#clutch`): a *game-winner* is the last basket of a game decided by 3 or fewer, scored by the winning team. *Clutch points* are scored when a team is within 5 of the target and the game is within 3. In timed (quartered) games the game-winner is the basket that put the winning team ahead for good, if it came in clutch time and the game ended within 3, and clutch time is the last eighth of regulation (5 minutes of a 4 × 10 game, at most 5) or any overtime, with the score within 3. Each profile shows a player's game-winners and clutch points. Games added with Import, or whose scoring was edited with Edit box score, are skipped, because their order of plays isn't real.
 - **Profile:** a rating trend over the last 15 games (hover, tap or use the arrow keys to read each game) and personal bests: points, rebounds, assists, steals, blocks, threes, rating and longest win streak.
-- **Weekly digest** (`/digest`, linked from Home): results, MVP of the week, the next best performers, the best single game, game-winners, records set that week (once there are earlier games to beat) and the season standings as they stood after that week, as text for the group chat. **Share** opens the phone's share sheet; **Copy digest** copies it. Pick any past week.
+- **Weekly recap** (`/digest`, under Games): results, MVP of the week, the next best performers, the best single game, game-winners, records set that week (once there are earlier games to beat) and the season standings as they stood after that week, as text for the group chat. **Share** opens the phone's share sheet; **Copy digest** copies it. Pick any past week.
 - **One-time SQL:** run `supabase/migrations/20261015000000_estimated_order.sql` in the Supabase SQL Editor. It adds a flag so imported games stay out of the clutch stats, and flags games already imported with the SQL scripts. Until you run it, every game counts for clutch and Import still works.
 
 ## MVPs and awards
 
 - **Tournament, quarterly and yearly honors** (`/mvp`):
-  - **Most Valuable Player (MVP):** Single most outstanding player of the tournament/period (prioritized from the championship/gold-medal winning team, matching basketball tradition).
+  - **Most Valuable Player (MVP):** best **MVP score** over the period: average rating + (win rate − 50%). A 70% win rate adds 0.2 and a 40% one takes off 0.1, so winning can settle a close race but not lift a much lower-rated player.
+  - **Champion:** best win rate over the period, then most wins, then on-court point margin. Teams change every game, so it goes to a player. Needs at least half as many games as the busiest player.
   - **All-Star Three ("Team of the Tournament"):** Selection honoring the top 3 individual players of the entire event across all teams.
   - **Team of the Tournament (Best Trio):** The 3-player lineup that played together on the same court with the best winning record and team chemistry.
   - **Team of the Year:** The squad with the highest point total and most dominant multi-tournament run during the season.

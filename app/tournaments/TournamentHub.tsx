@@ -16,6 +16,7 @@ import {
   resetTournament as resetTournamentAction,
 } from "@/lib/tournamentActions";
 import type { Player } from "@/lib/queries";
+import { PageHeader } from "@/app/components/PageHeader";
 
 const STORAGE_KEY = "pickup_active_tournament_v1";
 
@@ -134,15 +135,10 @@ export function TournamentHub({
   if (!tournament) {
     return (
       <div className="space-y-6">
-        <div className="space-y-1 px-1">
-          <div className="label text-court-ink">Bracket &amp; King of the Court</div>
-          <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-            Tournament Hub
-          </h1>
-          <p className="text-sm text-muted">
-            Organize a King of the Court run (winner stays on) or an official single-elimination weekend tournament.
-          </p>
-        </div>
+        <PageHeader
+          title="Tournaments"
+          description="Run King of the Court, where the winner stays on, or a bracket with a final."
+        />
 
         <div className="glass-1 space-y-5 rounded-3xl p-5 sm:p-6">
           <div className="space-y-3">

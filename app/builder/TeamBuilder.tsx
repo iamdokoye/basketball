@@ -12,6 +12,7 @@ import type { BalancePillars } from "@/lib/attributes";
 import { playDiceRoll } from "@/lib/courtAudio";
 import type { CareerLine, Player } from "@/lib/queries";
 import { averageRating } from "@/lib/rating";
+import { PageHeader } from "@/app/components/PageHeader";
 
 export function TeamBuilder({
   players,
@@ -139,16 +140,10 @@ export function TeamBuilder({
 
   return (
     <div className="space-y-7">
-      {/* Page Header */}
-      <div className="space-y-1 px-1">
-        <div className="label text-court-ink">Lineups &amp; Scouting</div>
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-          Fair team builder &amp; draft
-        </h1>
-        <p className="text-sm text-muted">
-          Check in who showed up to the court today, generate chemically balanced 3v3 squads, or run a live captains draft.
-        </p>
-      </div>
+      <PageHeader
+        title="Team builder"
+        description="Check in who showed up, then get fair teams or let two captains draft."
+      />
 
       {/* Main Tab Toggle */}
       <div className="flex rounded-2xl bg-black/[0.06] p-1 text-sm font-bold">
@@ -159,7 +154,7 @@ export function TeamBuilder({
             tab === "balance" ? "bg-white text-ink shadow-xs" : "text-muted hover:text-ink"
           }`}
         >
-          ⚖️ Auto-Balance Engine
+          Fair teams
         </button>
         <button
           type="button"
@@ -168,7 +163,7 @@ export function TeamBuilder({
             tab === "draft" ? "bg-white text-ink shadow-xs" : "text-muted hover:text-ink"
           }`}
         >
-          👑 Captains Live Draft
+          Captains draft
         </button>
       </div>
 

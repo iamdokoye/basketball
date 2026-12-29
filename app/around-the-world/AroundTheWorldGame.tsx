@@ -16,6 +16,7 @@ import {
 import { playSwish, playClang, playBuzzer, playWhistle } from "@/lib/courtAudio";
 import type { Player } from "@/lib/queries";
 import { Court2DVisual } from "./Court2DVisual";
+import { PageHeader } from "@/app/components/PageHeader";
 
 const STORAGE_KEY = "pickup_around_the_world_v1";
 
@@ -145,16 +146,10 @@ export function AroundTheWorldGame({ allPlayers }: { allPlayers: Player[] }) {
   if (!game) {
     return (
       <div className="space-y-6">
-        <div className="space-y-1 px-1">
-          <div className="label text-court-ink">Shooting Drill &amp; Mini-Game</div>
-          <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-            Around the World 🌍
-          </h1>
-          <p className="text-sm text-muted">
-            Players take turns advancing through spots around the court. Hit your shot to move forward;
-            first to complete the circuit wins the crown!
-          </p>
-        </div>
+        <PageHeader
+          title="Around the World"
+          description="Take turns shooting from each spot. Make it to move on. First to finish the circuit wins."
+        />
 
         {/* Game Mode Selection */}
         <div className="glass-1 space-y-4 rounded-3xl p-5 sm:p-6">

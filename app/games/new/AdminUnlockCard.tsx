@@ -23,19 +23,16 @@ export function AdminUnlockCard({
   return (
     <div className="mx-auto max-w-md space-y-4">
       <div className="glass-1 space-y-4 rounded-3xl p-6 text-center">
-        <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-amber-500/15 text-2xl shadow-inner">
-          👑
-        </div>
         <div className="space-y-1">
-          <h2 className="text-xl font-extrabold tracking-tight">Admin Late Game Unlock</h2>
-          <p className="text-xs text-muted">
-            League scoring is currently outside regular open hours ({windowLabel}).
+          <h1 className="text-2xl font-extrabold tracking-tight">Scoring is closed right now</h1>
+          <p className="text-sm text-muted">
+            Anyone can start a game during league hours: {windowLabel}.
           </p>
         </div>
 
         {opensAt && (
           <div className="rounded-2xl bg-black/[0.04] p-3">
-            <div className="text-[11px] font-semibold text-muted">Next regular window opens in</div>
+            <div className="text-[11px] font-semibold text-muted">Opens in</div>
             <div className="mt-0.5 text-2xl font-black tracking-tight text-ink">
               <Countdown target={opensAt} serverNow={serverNow} />
             </div>
@@ -47,15 +44,14 @@ export function AdminUnlockCard({
             <input type="hidden" name="returnTo" value={returnTo} />
             <div>
               <label className="label mb-1 block text-muted" htmlFor="admin-unlock-password">
-                Admin Password
+                Admin? Enter the password to start one now
               </label>
               <input
                 id="admin-unlock-password"
                 name="password"
                 type="password"
                 required
-                autoFocus
-                placeholder="Enter password to authorize…"
+                placeholder="Admin password"
                 autoComplete="current-password"
                 className="h-12 w-full rounded-xl border border-white/80 bg-white/60 px-4 text-base font-semibold text-ink shadow-inner outline-none placeholder:text-muted/60 focus:ring-2 focus:ring-court"
               />
@@ -69,7 +65,7 @@ export function AdminUnlockCard({
               disabled={pending}
               className="h-12 w-full rounded-full bg-ink text-sm font-semibold text-paper shadow-md transition active:scale-[0.99] disabled:opacity-50"
             >
-              {pending ? "Unlocking…" : "Unlock & Start Late Game"}
+              {pending ? "Checking…" : "Start a game as admin"}
             </button>
           </form>
         ) : (
@@ -80,10 +76,10 @@ export function AdminUnlockCard({
 
         <div className="pt-2">
           <Link
-            href="/games"
+            href="/play"
             className="text-xs font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
           >
-            ← Back to all games
+            ← Back to Play
           </Link>
         </div>
       </div>

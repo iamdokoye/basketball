@@ -7,6 +7,7 @@ import { Avatar, shortName } from "@/app/components/Avatar";
 import { InjuredBadge } from "@/app/components/InjuredBadge";
 import type { Player } from "@/lib/queries";
 import type { HeadToHeadSummary } from "@/lib/compare";
+import { PageHeader } from "@/app/components/PageHeader";
 
 export function CompareView({
   players,
@@ -62,10 +63,7 @@ export function CompareView({
   if (!data) {
     return (
       <div className="space-y-6">
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-          Tale of the Tape
-        </h1>
-        <p className="text-sm text-muted">Select two players to compare head-to-head.</p>
+        <PageHeader title="Compare" description="Pick two players to see them side by side." />
         <div className="glass-1 relative z-20 grid gap-4 rounded-3xl p-6 sm:grid-cols-2">
           <PlayerDropdown
             label="Player 1"
@@ -101,17 +99,14 @@ export function CompareView({
     <div className="space-y-7">
       {/* Header & Player Selectors */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between px-1">
-          <div>
-            <div className="label text-court-ink">Rivalry &amp; Head-to-Head</div>
-            <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-              Tale of the tape
-            </h1>
-          </div>
+        <PageHeader
+          title="Compare"
+          description="Pick two players to see them side by side."
+          action={
           <button
             type="button"
             onClick={shareBanter}
-            className="flex items-center gap-1.5 rounded-full bg-court-ink px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:opacity-90 active:scale-95"
+            className="flex items-center gap-1.5 rounded-full bg-court-ink h-10 px-4 text-sm font-bold text-white shadow-sm transition hover:opacity-90 active:scale-95"
           >
             <svg
               viewBox="0 0 24 24"
@@ -129,9 +124,10 @@ export function CompareView({
               <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
               <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
             </svg>
-            {copied ? "Copied banter!" : "Share rivalry"}
+            {copied ? "Copied" : "Share"}
           </button>
-        </div>
+          }
+        />
 
         {/* Player Pickers Card */}
         <div className="glass-1 relative z-20 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-3xl p-3.5 sm:p-5">

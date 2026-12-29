@@ -5,8 +5,10 @@ import { leagueGameDay, leagueTimeZone } from "@/lib/format";
 import { featuredPeriod, groupByPeriod, weekKey } from "@/lib/mvp";
 import { listGames, listPlayers } from "@/lib/queries";
 import { ShareRecap } from "@/app/components/ShareRecap";
+import { PageHeader } from "@/app/components/PageHeader";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Weekly recap" };
 
 export default async function DigestPage({
   searchParams,
@@ -32,19 +34,10 @@ export default async function DigestPage({
 
   return (
     <div className="space-y-5">
-      <div className="space-y-1 px-1">
-        <Link href="/" className="text-sm font-semibold text-muted hover:underline">
-          ← Home
-        </Link>
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-          Weekly digest
-        </h1>
-        <p className="text-sm text-muted">
-          A summary of the week to paste into the group chat: results, MVP, best
-          game, game-winners, new records and the season standings. A week runs
-          from game day to the Friday after.
-        </p>
-      </div>
+      <PageHeader
+        title="Weekly recap"
+        description="Results, MVP, best game and new records, ready to paste into the group chat."
+      />
 
       {weeks.length > 0 && (
         <nav
@@ -78,11 +71,11 @@ export default async function DigestPage({
           text={text}
           path={`/digest?week=${selected.key}`}
           title={`Week of ${selected.label}`}
-          copyLabel="Copy digest"
+          copyLabel="Copy recap"
         />
       ) : (
         <p className="glass-1 rounded-2xl p-8 text-center text-sm text-muted">
-          The digest shows up after the first finished game.
+          The recap shows up after the first finished game.
         </p>
       )}
     </div>

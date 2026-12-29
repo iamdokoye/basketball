@@ -53,7 +53,7 @@ export default async function EditBoxScorePage({
       >
         ← Back to the game
       </Link>
-      <h1 className="px-1 text-[32px] font-extrabold leading-[38px] tracking-tight">
+      <h1 className="px-1 text-[28px] font-extrabold leading-9 tracking-tight">
         Edit box score
       </h1>
       <EditBoxScore

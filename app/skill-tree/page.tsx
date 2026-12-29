@@ -11,7 +11,7 @@ import { ArchetypeTreeClient } from "./ArchetypeTreeClient";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Archetype Skill Tree | Basketball",
+  title: "Playstyles",
   description:
     "Interactive tiered skill tree from Tier 0 to Tier 4. Discover where every player sits on the tree, their active road, completion percentage, and what it takes to level up.",
 };

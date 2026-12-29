@@ -5,8 +5,10 @@ import { playerStrengths } from "@/lib/balance";
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
 import NewGameForm from "./NewGameForm";
 import { AdminUnlockCard } from "./AdminUnlockCard";
+import { PageHeader } from "@/app/components/PageHeader";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "New game" };
 
 export default async function NewGamePage({
   searchParams,
@@ -62,40 +64,15 @@ export default async function NewGamePage({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-          New game
-        </h1>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/tournaments"
-            className="glass-1 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-ink hover:bg-white active:scale-95 border border-black/5"
-          >
-            <span>👑</span>
-            <span>King of the Court</span>
-          </Link>
-          <Link
-            href="/around-the-world"
-            className="glass-1 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-ink hover:bg-white active:scale-95 border border-black/5"
-          >
-            <span>🌍</span>
-            <span>Around the World</span>
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        back={{ href: "/play", label: "Play" }}
+        title="New game"
+      />
 
       {access.isAdmin && !access.windowOpen && (
-        <div className="flex items-center gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/15 p-3.5 text-amber-950 shadow-xs">
-          <span className="text-2xl">👑</span>
-          <div className="min-w-0">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
-              Admin Late Game Mode
-            </div>
-            <div className="text-xs font-medium text-amber-900/80">
-              Scoring window is closed ({access.windowLabel}). You are authorized as admin to start late or off-hours games anytime.
-            </div>
-          </div>
-        </div>
+        <p className="rounded-2xl bg-amber-500/15 px-4 py-3 text-sm font-medium text-amber-950">
+          Outside league hours ({access.windowLabel}). You can start this game because you&apos;re the admin.
+        </p>
       )}
 
       <NewGameForm

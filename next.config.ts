@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Game times are formatted in browser components too, so the browser needs the league's zone.
+  // Without it they fall back to UTC and disagree with the server's HTML. Read at build time.
+  env: { LEAGUE_TIMEZONE: process.env.LEAGUE_TIMEZONE ?? "UTC" },
   turbopack: {
     rules: {
       "*.css": {

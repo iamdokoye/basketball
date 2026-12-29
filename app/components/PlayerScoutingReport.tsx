@@ -35,7 +35,7 @@ export function PlayerScoutingReport({ report }: { report: ScoutingReport }) {
           href={`/compare?p1=${playerId}`}
           className="group inline-flex items-center gap-1.5 rounded-full border border-court-ink/15 bg-court-ink/[0.07] px-3.5 py-1 text-xs font-bold text-court-ink backdrop-blur-xs transition hover:bg-court-ink hover:text-white hover:border-court-ink active:scale-95 shadow-2xs"
         >
-          <span>Tale of the Tape</span>
+          <span>Compare</span>
           <span className="transition-transform group-hover:translate-x-0.5">→</span>
         </Link>
       </div>
@@ -219,7 +219,7 @@ function MatchupCard({
           href={`/compare?p1=${currentPlayerId}&p2=${mate.playerId}`}
           className="group flex items-center justify-center gap-1.5 rounded-full border border-black/5 bg-white/90 py-1.5 px-3 text-[11px] font-bold text-ink shadow-2xs transition hover:bg-white hover:shadow-xs active:scale-95"
         >
-          <span>Tale of the Tape</span>
+          <span>Compare</span>
           <span className="transition-transform group-hover:scale-110">⚔️</span>
         </Link>
       </div>

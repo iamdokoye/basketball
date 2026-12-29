@@ -6,7 +6,7 @@ import { rankPlayers } from "@/lib/rankings";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Tale of the Tape · Head-to-Head Rivalry",
+  title: "Compare players",
   description: "Compare any two pickup basketball players head-to-head with direct matchup records, career stats, and trophy shelves.",
 };
 

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { GeistSans } from "geist/font/sans";
@@ -7,7 +8,7 @@ import { ME_REFRESH_MS } from "@/lib/identityShared";
 import { AccessBadge } from "./components/AccessBadge";
 import { IdentitySync } from "./components/IdentitySync";
 import { MeChip } from "./components/MeChip";
-import { BottomNav, TopNav } from "./components/Nav";
+import { BottomNav, SectionTabs, TopNav } from "./components/Nav";
 import { ServiceWorkerRegister } from "./components/ServiceWorkerRegister";
 import "./globals.css";
 
@@ -79,7 +80,7 @@ export default async function RootLayout({
           className="glass-2 sticky top-0 z-20 rounded-none border-x-0 border-t-0"
           style={{ paddingTop: "env(safe-area-inset-top)" }}
         >
-          <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4">
+          <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-2 px-4">
             <Link
               href="/"
               className="flex items-center gap-2.5 whitespace-nowrap text-lg font-semibold tracking-tight"
@@ -99,16 +100,27 @@ export default async function RootLayout({
                 </svg>
               </span>
               {/* On very narrow phones the badge and your avatar need the room; the icon still links home. */}
-              <span className="max-[379px]:sr-only">Pickup League</span>
+              <span className="max-[419px]:sr-only md:max-lg:sr-only">Pickup League</span>
             </Link>
             <TopNav />
             <div className="flex items-center gap-2">
               <AccessBadge />
+              <Link
+                href="/guide"
+                aria-label="How it works"
+                title="How it works"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/[0.06] text-sm font-bold text-muted transition hover:text-ink active:scale-95"
+              >
+                ?
+              </Link>
               <MeChip />
             </div>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-32 pt-6 md:pb-12">
+        <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-32 pt-4 md:pb-12">
+          <Suspense fallback={null}>
+            <SectionTabs />
+          </Suspense>
           {children}
         </main>
         <BottomNav />

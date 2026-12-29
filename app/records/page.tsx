@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { leagueGameDay, leagueTimeZone, formatGameDay } from "@/lib/format";
 import { clutchTotals } from "@/lib/clutch";
-import { listGames } from "@/lib/queries";
+import { careerTotals, listGames, listPlayers } from "@/lib/queries";
 import {
   bestMonthEver,
   singleGameRecords,
@@ -14,8 +14,12 @@ import { ShotHeatmap } from "@/app/components/ShotHeatmap";
 import { computeLeagueShotProfile, zoneRecordsFromGames } from "@/lib/shotZones";
 import { FormatFilter } from "@/app/components/FormatFilter";
 import { countByFormat, type GameFormat } from "@/lib/gameFormat";
+import { PageHeader } from "@/app/components/PageHeader";
+import { MilestoneWatch } from "@/app/components/MilestoneWatch";
+import { getUpcomingMilestones } from "@/lib/milestones";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Records" };
 
 function RecordRow({ r, tz }: { r: RecordItem; tz: string }) {
   const meta = [
@@ -94,7 +98,7 @@ export default async function RecordsPage({
       ? requestedFormat
       : "all";
 
-  const games = await listGames();
+  const [games, players] = await Promise.all([listGames(), listPlayers()]);
   const tz = leagueTimeZone();
   const finalGames = games.filter((g) => g.status === "final");
   const counts = countByFormat(finalGames);
@@ -131,9 +135,7 @@ export default async function RecordsPage({
   if (targetSingle.length === 0 && timedSingle.length === 0) {
     return (
       <div className="space-y-4">
-        <h1 className="px-1 text-[32px] font-extrabold leading-[38px] tracking-tight">
-          Records
-        </h1>
+        <PageHeader title="Records" />
         <p className="glass-1 rounded-2xl p-8 text-center text-sm text-muted">
           Records show up after the first finished game.
         </p>
@@ -143,14 +145,10 @@ export default async function RecordsPage({
 
   return (
     <div className="space-y-7">
-      <div className="space-y-1 px-1">
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-          Records
-        </h1>
-        <p className="text-sm text-muted">
-          The best single-game performances and longest streaks so far, separated by game format to keep scoring benchmarks fair.
-        </p>
-      </div>
+      <PageHeader
+        title="Records"
+        description="The best single games, longest streaks and biggest shots so far."
+      />
 
       <FormatFilter
         basePath="/records"
@@ -323,6 +321,8 @@ export default async function RecordsPage({
           later, are left out because their order of plays isn&apos;t real.
         </p>
       </section>
+
+      <MilestoneWatch milestones={getUpcomingMilestones(careerTotals(games, players))} />
 
       {leagueShots.taggedFga > 0 && (
         <Section title="Shooting by zone">

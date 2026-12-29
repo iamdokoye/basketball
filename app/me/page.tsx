@@ -29,7 +29,7 @@ import { RatingTrend, type TrendPoint } from "@/app/components/RatingTrend";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "My page | Pickup League" };
+export const metadata = { title: "Your page" };
 
 const TREND_GAMES = 15;
 const RECENT_GAMES = 5;
@@ -218,7 +218,7 @@ export default async function MePage() {
         />
         <div className="min-w-0">
           <div className="label text-muted">Your page</div>
-          <h1 className="truncate text-[32px] font-extrabold leading-[38px] tracking-tight">
+          <h1 className="truncate text-[28px] font-extrabold leading-9 tracking-tight">
             {player.name}
           </h1>
           <p className="tabular text-sm font-semibold text-muted">
@@ -226,15 +226,6 @@ export default async function MePage() {
             {c.gp > 0 && <> · {fmtMinutes(c.sec / c.gp)} min/g</>}
           </p>
         </div>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <JerseyEditor playerId={player.id} currentJersey={player.jersey} />
-        <PhysicalsEditor
-          playerId={player.id}
-          currentHeightCm={player.heightCm}
-          currentWeightKg={player.weightKg}
-        />
       </div>
 
       {liveGame && (
@@ -261,12 +252,12 @@ export default async function MePage() {
               {ranked.rank ? (
                 `#${ranked.rank}`
               ) : (
-                <span className="text-2xl text-muted">Under threshold</span>
+                <span className="text-2xl text-muted">Not ranked yet</span>
               )}
             </div>
             {ranked.rank === null && (
               <p className="text-xs font-medium text-muted">
-                Needs {qualifyAt} of {totalGames} games to qualify
+                Needs {qualifyAt} of {totalGames} games to be ranked
               </p>
             )}
           </div>
@@ -396,6 +387,18 @@ export default async function MePage() {
       <PlayerBadges viewData={archetypeView} playerId={player.id} />
 
       <PlayerScoutingReport report={scoutingReport} />
+
+      <section className="space-y-2">
+        <h2 className="label px-1">Your details</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <JerseyEditor playerId={player.id} currentJersey={player.jersey} />
+        <PhysicalsEditor
+          playerId={player.id}
+          currentHeightCm={player.heightCm}
+          currentWeightKg={player.weightKg}
+        />
+      </div>
+      </section>
 
       <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-2">
         <Link

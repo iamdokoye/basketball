@@ -14,6 +14,7 @@ import { groupByPeriod, quarterKey, yearKey } from "@/lib/mvp";
 import { formatGameDateTime, leagueGameDay, leagueTimeZone } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Admin" };
 
 export default async function AdminPage({
   searchParams,
@@ -93,7 +94,7 @@ export default async function AdminPage({
 
   return (
     <div className="space-y-5">
-      <h1 className="px-1 text-[32px] font-extrabold leading-[38px] tracking-tight">Admin</h1>
+      <h1 className="px-1 text-[28px] font-extrabold leading-9 tracking-tight">Admin</h1>
 
       <div className="glass-1 space-y-2 rounded-2xl p-4">
         <div className="label text-muted">Who can edit</div>

@@ -9,7 +9,7 @@ const LOCK = (
   </svg>
 );
 
-/** Header pill that says what visitors can do right now. Links to the admin page. */
+/** Header pill that says what visitors can do right now. Links to Play, or to the admin page once signed in as admin. */
 export async function AccessBadge() {
   const a = await getAccess();
   const base = "flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold";
@@ -23,7 +23,7 @@ export async function AccessBadge() {
   }
   if (a.windowOpen) {
     return (
-      <Link href="/admin" className={`${base} bg-win/15 text-emerald-800 ring-1 ring-win/30`}>
+      <Link href="/play" className={`${base} bg-win/15 text-emerald-800 ring-1 ring-win/30`}>
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-win" />
         Open · closes in{" "}
         {a.closesAt ? <Countdown target={a.closesAt} serverNow={a.now} compact /> : a.windowEnds}
@@ -31,7 +31,7 @@ export async function AccessBadge() {
     );
   }
   return (
-    <Link href="/admin" className={`${base} bg-black/[0.06] text-muted`}>
+    <Link href="/play" className={`${base} bg-black/[0.06] text-muted`}>
       {LOCK}
       {a.opensAt ? (
         <span>

@@ -5,17 +5,19 @@ import { leagueGameDay, leagueTimeZone } from "@/lib/format";
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
 import { resolvePeriod } from "@/lib/periods";
 import { PeriodPicker } from "@/app/components/PeriodPicker";
-import { LeagueTabs } from "@/app/components/LeagueTabs";
 import { rankPlayers, SORTS, type Ranked, type SortKey } from "@/lib/rankings";
 import { fmtAvg, fmtPct, fmtSigned } from "@/lib/stats";
 import { Avatar } from "@/app/components/Avatar";
 import { InjuredBadge } from "@/app/components/InjuredBadge";
 import { RankBadge } from "@/app/components/RankBadge";
 import { FormatFilter } from "@/app/components/FormatFilter";
-import { countByFormat, filterGamesByFormat, type GameFormat } from "@/lib/gameFormat";
+import { countByFormat, filterGamesByFormat, type GameFormat, FORMAT_LABELS } from "@/lib/gameFormat";
 import { SortPills } from "./SortPills";
+import { PageHeader } from "@/app/components/PageHeader";
+import { Filters } from "@/app/components/Filters";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Rankings" };
 
 const AVERAGE_COLUMNS: {
   key: SortKey | null;
@@ -129,34 +131,11 @@ export default async function RankingsPage({
   );
   const hasProvisional = rows.some((r) => r.rank === null);
 
-  const formatSubtitle =
-    activeFormat === "target"
-      ? " · First to 20"
-      : activeFormat === "timed"
-        ? " · Timed games"
-        : "";
-
   return (
     <div className="space-y-5">
-      <div className="space-y-1 px-1">
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-          Rankings
-        </h1>
-        <p className="text-sm text-muted">
-          {period.label}
-          {period.view === "week" || period.view === "month"
-            ? ` · ${formatFinalGames.length} ${formatFinalGames.length === 1 ? "game" : "games"}`
-            : ""}
-          {formatSubtitle}, sorted by {SORTS[sortKey].label}. Tap the selected stat to see what it means.
-        </p>
-      </div>
-
-      <LeagueTabs
-        active="rankings"
-        keep={{
-          ...periodParams,
-          ...(isTotalsMode ? { statMode: "totals" } : {}),
-        }}
+      <PageHeader
+        title="Rankings"
+        description="Tap a stat to sort by it. Tap it again to see what it means."
       />
 
       <PeriodPicker
@@ -169,6 +148,10 @@ export default async function RankingsPage({
         }}
       />
 
+      <Filters
+        changed={activeFormat !== "all" || isTotalsMode}
+        summary={`${FORMAT_LABELS[activeFormat].label} · ${isTotalsMode ? "Totals" : "Per game"}`}
+      >
       {/* Game Mode / Format Filter */}
       <FormatFilter
         basePath="/rankings"
@@ -183,14 +166,14 @@ export default async function RankingsPage({
       />
 
       {activeFormat === "all" && hasMultiple && (
-        <p className="px-1 text-xs text-muted">
-          💡 Scoring pace differs between pickup and 4-quarter regulation. Rating is normalized, but you can select <span className="font-semibold text-ink">First to 20</span> or <span className="font-semibold text-ink">Timed</span> above to see isolated per-game scoring averages.
+        <p className="text-xs text-muted">
+          Timed games have more scoring. Pick one format to compare averages fairly. Rating already accounts for it.
         </p>
       )}
 
       {/* Stat Mode Switcher */}
-      <div className="flex items-center justify-between px-1">
-        <div className="label text-xs">Stat Display Mode</div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="text-sm font-semibold">Show</div>
         <div className="flex rounded-full bg-black/[0.06] p-1 text-xs font-bold">
           <Link
             href={`/rankings?${new URLSearchParams({
@@ -203,7 +186,7 @@ export default async function RankingsPage({
                 : "text-muted hover:text-ink"
             }`}
           >
-            Per Game (Avg)
+            Per game
           </Link>
           <Link
             href={`/rankings?${new URLSearchParams({
@@ -217,10 +200,11 @@ export default async function RankingsPage({
                 : "text-muted hover:text-ink"
             }`}
           >
-            Totals (Each Field)
+            Totals
           </Link>
         </div>
       </div>
+      </Filters>
 
       <SortPills
         key={`${sortKey}-${isTotalsMode}`}
@@ -278,7 +262,7 @@ export default async function RankingsPage({
                             colSpan={activeColumns.length + 1}
                             className="px-3 py-2 text-xs font-semibold text-muted"
                           >
-                            Under qualification threshold (needs {qualifyAt}{" "}
+                            Not ranked yet (needs {qualifyAt}{" "}
                             {qualifyAt === 1 ? "game" : "games"} in this period)
                           </td>
                         </tr>
@@ -323,7 +307,7 @@ export default async function RankingsPage({
 
       {hasProvisional && (
         <p className="px-1 text-xs text-muted">
-          Players must appear in at least 40% of games in the period ({qualifyAt} of {totalGames}) to receive an official rank. Injured players retain their per-game averages until they return.
+          Players need 40% of the games in this period ({qualifyAt} of {totalGames}) to be ranked.
         </p>
       )}
     </div>

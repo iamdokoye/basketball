@@ -9,11 +9,13 @@ import { Avatar } from "@/app/components/Avatar";
 import { InjuredBadge } from "@/app/components/InjuredBadge";
 import { RankBadge } from "@/app/components/RankBadge";
 import { PeriodPicker } from "@/app/components/PeriodPicker";
-import { LeagueTabs } from "@/app/components/LeagueTabs";
 import { FormatFilter } from "@/app/components/FormatFilter";
-import { countByFormat, filterGamesByFormat, type GameFormat } from "@/lib/gameFormat";
+import { countByFormat, filterGamesByFormat, type GameFormat, FORMAT_LABELS } from "@/lib/gameFormat";
+import { PageHeader } from "@/app/components/PageHeader";
+import { Filters } from "@/app/components/Filters";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Standings" };
 
 function Form({ results }: { results: ("W" | "L")[] }) {
   return (
@@ -65,37 +67,18 @@ export default async function StandingsPage({
   const formatGames = filterGamesByFormat(period.games, activeFormat);
   const formatFinalGames = formatGames.filter((g) => g.status === "final");
 
-  const periodParams: Record<string, string> = {
-    view: period.view,
-    ...(period.key && period.view !== "all" ? { p: period.key } : {}),
-    ...(activeFormat !== "all" ? { format: activeFormat } : {}),
-  };
 
   const { rows, qualifyAt } = standings(formatGames, players);
   const over = period.over;
   const leader: StandingRow | undefined = rows.find((r) => r.rank === 1);
   const hasProvisional = rows.some((r) => r.rank === null);
 
-  const formatSubtitle =
-    activeFormat === "target"
-      ? " · First to 20"
-      : activeFormat === "timed"
-        ? " · Timed games"
-        : "";
-
   return (
     <div className="space-y-5">
-      <div className="space-y-1 px-1">
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-          Standings
-        </h1>
-        <p className="text-sm text-muted">
-          {period.label} · {formatFinalGames.length} {formatFinalGames.length === 1 ? "game" : "games"}
-          {formatSubtitle}. Ranked by win rate, then wins, then rating.
-        </p>
-      </div>
-
-      <LeagueTabs active="standings" keep={periodParams} />
+      <PageHeader
+        title="Standings"
+        description={`Players by win rate. ${formatFinalGames.length} ${formatFinalGames.length === 1 ? "game" : "games"} in this period.`}
+      />
 
       <PeriodPicker
         basePath="/standings"
@@ -103,6 +86,7 @@ export default async function StandingsPage({
         extra={activeFormat !== "all" ? { format: activeFormat } : {}}
       />
 
+      <Filters changed={activeFormat !== "all"} summary={FORMAT_LABELS[activeFormat].label}>
       <FormatFilter
         basePath="/standings"
         active={activeFormat}
@@ -112,6 +96,7 @@ export default async function StandingsPage({
           ...(period.key && period.view !== "all" ? { p: period.key } : {}),
         }}
       />
+      </Filters>
 
       {leader && (
         <Link

@@ -3,8 +3,10 @@ import { bestDuos, pairStats, rivalries } from "@/lib/chemistry";
 import { computeLeagueTrios } from "@/lib/lineups";
 import { listGames } from "@/lib/queries";
 import { shortName } from "@/app/components/Avatar";
+import { PageHeader } from "@/app/components/PageHeader";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Duos & rivals" };
 
 const MIN = 2;
 const pct = (w: number, gp: number) => `${Math.round((w / gp) * 100)}%`;
@@ -18,19 +20,15 @@ export default async function ChemistryPage() {
 
   return (
     <div className="space-y-7">
-      <div className="space-y-1 px-1">
-        <h1 className="text-[32px] font-extrabold leading-[38px] tracking-tight">
-          Chemistry &amp; Lineups
-        </h1>
-        <p className="text-sm text-muted">
-          Who wins together, the most lethal 3-man lineups, and who keeps meeting on opposite teams.
-        </p>
-      </div>
+      <PageHeader
+        title="Duos & rivals"
+        description="Who wins together, and who keeps meeting on opposite teams."
+      />
 
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
-          <h2 className="label">Dominant Trios (3-Man Lineups)</h2>
-          <span className="text-xs font-semibold text-muted">Sorted by Win% &amp; +/-</span>
+          <h2 className="label">Best trios</h2>
+          <span className="text-xs font-semibold text-muted">By win rate</span>
         </div>
         {trios.length === 0 ? (
           <p className="glass-1 rounded-2xl p-6 text-center text-sm text-muted">

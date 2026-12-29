@@ -17,6 +17,8 @@ import {
   fmtMinutes,
 } from "@/lib/stats";
 import { Avatar } from "@/app/components/Avatar";
+import { BackLink } from "@/app/components/PageHeader";
+import { ViewTabs } from "@/app/components/ViewTabs";
 import { InjuredBadge } from "@/app/components/InjuredBadge";
 import { InjuryToggle } from "@/app/components/InjuryToggle";
 import { NicknamesButton } from "@/app/components/NicknamesEditor";
@@ -216,12 +218,7 @@ export default async function PlayerPage({
 
   return (
     <div className="space-y-5">
-      <Link
-        href="/players"
-        className="px-1 text-sm font-semibold text-muted hover:underline"
-      >
-        ← Players
-      </Link>
+      <BackLink href="/players" label="Players" />
 
       <div className="flex items-center gap-4">
         <Avatar
@@ -233,7 +230,7 @@ export default async function PlayerPage({
         />
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="truncate text-[32px] font-extrabold leading-[38px] tracking-tight">
+            <h1 className="truncate text-[28px] font-extrabold leading-9 tracking-tight">
               {player.name}
             </h1>
             {player.jersey && (
@@ -254,8 +251,24 @@ export default async function PlayerPage({
               aka {player.nicknames.join(", ")}
             </p>
           )}
-          {(access.canPlay || access.isAdmin) && (
-            <div className="mt-1.5 flex flex-wrap gap-2">
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-start gap-2">
+        <Link
+          href={me && me.playerId !== player.id ? `/compare?p1=${me.playerId}&p2=${player.id}` : `/compare?p1=${player.id}`}
+          className="inline-flex h-10 items-center rounded-full bg-ink px-4 text-sm font-semibold text-paper active:scale-95"
+        >
+          {me && me.playerId !== player.id ? "Compare with me" : "Compare"}
+        </Link>
+        {(access.isAdmin || access.canPlay || me?.playerId === player.id) && (
+          <details className="group open:w-full">
+            <summary className="inline-flex h-10 cursor-pointer list-none items-center rounded-full bg-black/[0.06] px-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+              Edit profile
+            </summary>
+            <div className="glass-1 mt-3 space-y-3 rounded-2xl p-4">
+              {(access.canPlay || access.isAdmin) && (
+                <div className="flex flex-wrap gap-2">
               <InjuryToggle
                 playerId={player.id}
                 injured={player.injured}
@@ -279,20 +292,27 @@ export default async function PlayerPage({
                   className="rounded-full bg-sub/10 px-3 py-1 text-xs font-semibold text-sub ring-1 ring-sub/20 transition hover:bg-sub/15 active:scale-95"
                 />
               )}
+                </div>
+              )}
+              <PhysicalsEditor
+                playerId={player.id}
+                currentHeightCm={player.heightCm}
+                currentWeightKg={player.weightKg}
+                compact
+              />
             </div>
-          )}
-        </div>
+          </details>
+        )}
       </div>
 
-      {(access.isAdmin || access.canPlay || me?.playerId === player.id) && (
-        <PhysicalsEditor
-          playerId={player.id}
-          currentHeightCm={player.heightCm}
-          currentWeightKg={player.weightKg}
-          compact
-        />
-      )}
-
+      <ViewTabs
+        label="Player profile"
+        tabs={[
+          {
+            id: "overview",
+            label: "Overview",
+            content: (
+              <>
       {ranked && (
         <Link
           href="/rankings"
@@ -306,7 +326,7 @@ export default async function PlayerPage({
               ) : player.injured ? (
                 <span className="text-2xl text-rose-600">Inactive</span>
               ) : (
-                <span className="text-2xl text-muted">Under threshold</span>
+                <span className="text-2xl text-muted">Not ranked yet</span>
               )}
             </div>
             {player.injured ? (
@@ -315,7 +335,7 @@ export default async function PlayerPage({
               </p>
             ) : ranked.rank === null ? (
               <p className="text-xs font-medium text-muted">
-                Needs {qualifyAt} of {totalGames} games (40%) to qualify
+                Needs {qualifyAt} of {totalGames} games (40%) to be ranked
               </p>
             ) : null}
           </div>
@@ -351,23 +371,6 @@ export default async function PlayerPage({
         </section>
       )}
 
-      <PlayerBadges viewData={archetypeView} playerId={playerId} />
-
-      <PlayerStatsView
-        career={c}
-        pickupCareer={pickupCareer}
-        timedCareer={timedCareer}
-      />
-
-      <PlayerMilestonesCard milestones={milestones} />
-
-      <PlayerScoutingReport report={scoutingReport} />
-
-      <ShotHeatmap
-        profile={shotProfile}
-        subtitle={`${player.name.split(" ")[0]} · every charted shot, by zone`}
-      />
-
       <section className="space-y-2">
         <div className="flex items-baseline justify-between px-1">
           <h2 className="label">Rating trend</h2>
@@ -385,6 +388,23 @@ export default async function PlayerPage({
           </p>
         )}
       </section>
+
+      <PlayerBadges viewData={archetypeView} playerId={playerId} />
+
+      <PlayerMilestonesCard milestones={milestones} />
+              </>
+            ),
+          },
+          {
+            id: "stats",
+            label: "Stats",
+            content: (
+              <>
+      <PlayerStatsView
+        career={c}
+        pickupCareer={pickupCareer}
+        timedCareer={timedCareer}
+      />
 
       {(pickupBests.length > 0 || timedBests.length > 0 || clutch || (streak && streak.longest >= 2)) && (
         <section className="space-y-3">
@@ -476,8 +496,29 @@ export default async function PlayerPage({
         </section>
       )}
 
-      <PlayerGameHistory summary={historySummary} currentPlayerId={playerId} />
+      <ShotHeatmap
+        profile={shotProfile}
+        subtitle={`${player.name.split(" ")[0]} · every charted shot, by zone`}
+      />
 
+      <PlayerScoutingReport report={scoutingReport} />
+              </>
+            ),
+          },
+          {
+            id: "games",
+            label: "Games",
+            content: (
+              <>
+      <PlayerGameHistory summary={historySummary} currentPlayerId={playerId} />
+              </>
+            ),
+          },
+          {
+            id: "people",
+            label: "With & against",
+            content: (
+              <>
       {(relations.teammates.length > 0 || relations.opponents.length > 0) && (
         <div className="grid gap-4 sm:grid-cols-2">
           <MateList
@@ -493,6 +534,11 @@ export default async function PlayerPage({
           />
         </div>
       )}
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

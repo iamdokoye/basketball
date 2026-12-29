@@ -17,7 +17,7 @@ export function GamePlayHistory({
   teamNames?: Record<Team, string>;
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [narrativeOpen, setNarrativeOpen] = useState(false);
+  const [narrativeOpen, setNarrativeOpen] = useState(true);
   const [teamFilter, setTeamFilter] = useState<TeamFilter>("all");
   const [actionFilter, setActionFilter] = useState<ActionFilter>("all");
   const [playerFilter, setPlayerFilter] = useState<number | "all">("all");
@@ -83,7 +83,7 @@ export function GamePlayHistory({
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-base font-black tracking-tight text-ink sm:text-lg">
               <span>📜</span>
-              <span>Game History &amp; Play Insights</span>
+              <span>Play insights</span>
             </h2>
             <p className="mt-0.5 text-xs font-medium text-muted">
               {insights.totalPlays} total plays · {insights.leadChanges} lead changes · {insights.timesTied} ties
@@ -276,7 +276,7 @@ export function GamePlayHistory({
         )}
       </div>
 
-      {/* 2. Chronological Play Narrative (collapsed by default) */}
+      {/* 2. Every play, open by default: it is the point of the Play by play tab */}
       <div className="glass-2 overflow-hidden rounded-3xl">
         <button
           type="button"
@@ -287,7 +287,7 @@ export function GamePlayHistory({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-black tracking-tight text-ink sm:text-lg">
-                Chronological Play Narrative
+                Every play
               </h2>
               <span className="rounded-full bg-court-ink/10 px-2.5 py-0.5 text-[10px] font-black text-court-ink">
                 {insights.plays.length} {insights.plays.length === 1 ? "play" : "plays"}
