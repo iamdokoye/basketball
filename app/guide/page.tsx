@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getAccess } from "@/lib/access";
 import { cardsHour } from "@/lib/cards";
 import { SECTIONS } from "@/lib/nav";
-import { MIN_QUALIFY_PCT } from "@/lib/rankings";
+import { MAX_QUALIFY_GAMES, MIN_QUALIFY_PCT } from "@/lib/rankings";
 import { RATING } from "@/lib/rating";
 import { PageHeader, SectionHeader } from "@/app/components/PageHeader";
 
@@ -28,7 +28,7 @@ export default async function GuidePage() {
     },
     {
       term: "Ranked",
-      text: `You need to play at least ${MIN_QUALIFY_PCT * 100}% of the games in a period to get a position in the rankings.`,
+      text: `You need to play at least ${MIN_QUALIFY_PCT * 100}% of the games in a period (capped at ${MAX_QUALIFY_GAMES} games) to get a position in the rankings.`,
     },
     {
       term: "MVP",

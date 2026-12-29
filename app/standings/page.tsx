@@ -212,7 +212,7 @@ export default async function StandingsPage({
       {hasProvisional && (
         <p className="px-1 text-xs text-muted">
           Players below the dashed line haven&apos;t played in {qualifyAt}{" "}
-          games (40% of the period) and carry a provisional rank.
+          games yet and carry a provisional rank.
         </p>
       )}
     </div>

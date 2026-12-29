@@ -32,18 +32,22 @@ export const SORTS = {
 
 export type SortKey = keyof typeof SORTS;
 
-/** Minimum percentage of total games a player must play in to qualify for the leaderboard (NBA-style). */
+/** Minimum percentage of total games a player must play in to qualify for the leaderboard (NBA-style), capped at MAX_QUALIFY_GAMES so newer players aren't locked out indefinitely in all-time tables. */
 export const MIN_QUALIFY_PCT = 0.4;
+export const MAX_QUALIFY_GAMES = 7;
 
 export function minGamesToQualify(totalGames: number): number {
   if (totalGames <= 0) return 1;
-  return Math.max(1, Math.ceil(totalGames * MIN_QUALIFY_PCT));
+  return Math.min(
+    MAX_QUALIFY_GAMES,
+    Math.max(1, Math.ceil(totalGames * MIN_QUALIFY_PCT)),
+  );
 }
 
 /**
  * Ranks everyone who has played. To keep the leaderboard fair and realistic, players
- * must play in at least 40% of total games to qualify. Injured or absent players have
- * their averages frozen; if their absence drops them below 40%, their rank becomes provisional
+ * must play in at least 40% of total games (up to 7 games) to qualify. Injured or absent players have
+ * their averages frozen; if their absence drops them below the threshold, their rank becomes provisional
  * until they return.
  */
 export function rankPlayers(

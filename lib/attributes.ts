@@ -391,9 +391,9 @@ export function computePlayerAttributeProfiles(
         handles: round1(
           clamp(
             BASELINE +
-              (astRate - lg.ast) * 1.6 -
-              (tovRate - lg.tov) * 1.0 +
-              (ptsRate - lg.pts) * 0.08,
+              (astRate - lg.ast) * 1.5 -
+              (tovRate - lg.tov) * 0.75 +
+              (ptsRate - lg.pts) * 0.14,
             1,
             10,
           ),
@@ -473,19 +473,19 @@ export function computePlayerAttributeProfiles(
 
     // Weighted skill composite (1..10 scale), centered at 5.0.
     const skillComposite =
-      effective.layups * 0.16 +
+      effective.layups * 0.18 +
       effective.longRange * 0.14 +
+      effective.perimDef * 0.13 +
+      effective.handles * 0.11 +
       effective.midRange * 0.1 +
-      effective.handles * 0.13 +
-      effective.perimDef * 0.12 +
       effective.blocks * 0.1 +
       effective.agility * 0.1 +
       effective.speed * 0.08 +
-      effective.jump * 0.07;
+      effective.jump * 0.06;
 
     // Map 5.0 skill baseline to 6.5 (the rating baseline) with size bonus.
     const scoutingScore =
-      6.5 + (skillComposite - 5.0) * 0.75 + heightBonus * 0.35 + weightBonus * 0.15;
+      6.5 + (skillComposite - 5.0) * 0.85 + heightBonus * 0.35 + weightBonus * 0.15;
 
     const sizeSkill = clamp(5.0 + heightBonus * 1.8 + weightBonus * 0.8, 1, 10);
     const pillars: BalancePillars = {

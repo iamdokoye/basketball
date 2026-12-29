@@ -335,7 +335,7 @@ export default async function PlayerPage({
               </p>
             ) : ranked.rank === null ? (
               <p className="text-xs font-medium text-muted">
-                Needs {qualifyAt} of {totalGames} games (40%) to be ranked
+                Needs {qualifyAt} of {totalGames} games to be ranked
               </p>
             ) : null}
           </div>

@@ -307,7 +307,7 @@ export default async function RankingsPage({
 
       {hasProvisional && (
         <p className="px-1 text-xs text-muted">
-          Players need 40% of the games in this period ({qualifyAt} of {totalGames}) to be ranked.
+          Players need at least {qualifyAt} of {totalGames} games in this period to be ranked.
         </p>
       )}
     </div>
