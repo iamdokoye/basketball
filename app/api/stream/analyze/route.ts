@@ -12,7 +12,7 @@ import {
   type StreamFrameInput,
   type StreamRosterPlayer,
 } from "@/lib/streamVision";
-import type { EventType } from "@/lib/stats";
+import { SHOT_ZONE_IDS, type EventType } from "@/lib/stats";
 
 export const dynamic = "force-dynamic";
 
@@ -45,14 +45,7 @@ const RESPONSE_SCHEMA = {
                 },
                 zone: {
                   type: "STRING",
-                  enum: [
-                    "paint",
-                    "mid_left",
-                    "mid_right",
-                    "three_left",
-                    "three_right",
-                    "three_top",
-                  ],
+                  enum: [...SHOT_ZONE_IDS],
                 },
               },
               required: ["playerId", "type"],

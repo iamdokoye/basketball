@@ -17,12 +17,19 @@ export type ShotZoneMeta = {
 };
 
 export const SHOT_ZONES: Record<ShotZoneId, ShotZoneMeta> = {
+  layup: {
+    id: "layup",
+    label: "Layup / Rim",
+    pts: 2,
+    description: "Layups, dunks & finishes right around the rim",
+    expectedPct: 64,
+  },
   paint: {
     id: "paint",
-    label: "Paint & Rim",
+    label: "Paint & Key",
     pts: 2,
-    description: "Layups, floaters, dunks & putbacks (0–8 ft)",
-    expectedPct: 58,
+    description: "Floaters, hooks & short jumpers inside the paint",
+    expectedPct: 48,
   },
   mid_left: {
     id: "mid_left",
@@ -30,6 +37,13 @@ export const SHOT_ZONES: Record<ShotZoneId, ShotZoneMeta> = {
     pts: 2,
     description: "Left wing & baseline pullups",
     expectedPct: 40,
+  },
+  mid_top: {
+    id: "mid_top",
+    label: "Mid-Range Top",
+    pts: 2,
+    description: "Free-throw line & top-of-key pullups",
+    expectedPct: 42,
   },
   mid_right: {
     id: "mid_right",
@@ -43,23 +57,175 @@ export const SHOT_ZONES: Record<ShotZoneId, ShotZoneMeta> = {
     label: "Left 3PT",
     pts: 3,
     description: "Left wing & corner beyond the arc",
-    expectedPct: 32,
+    expectedPct: 33,
+  },
+  three_top: {
+    id: "three_top",
+    label: "Top 3PT",
+    pts: 3,
+    description: "Straight-on 3PT at the top of the arc",
+    expectedPct: 34,
   },
   three_right: {
     id: "three_right",
     label: "Right 3PT",
     pts: 3,
     description: "Right wing & corner beyond the arc",
-    expectedPct: 32,
-  },
-  three_top: {
-    id: "three_top",
-    label: "Top 3PT",
-    pts: 3,
-    description: "Straight-on deep 3 at the top of the arc",
     expectedPct: 33,
   },
+  deep_three_left: {
+    id: "deep_three_left",
+    label: "Deep Left 3PT",
+    pts: 3,
+    description: "Deep left wing well beyond the 3PT line",
+    expectedPct: 26,
+  },
+  deep_three_top: {
+    id: "deep_three_top",
+    label: "Deep Top 3PT",
+    pts: 3,
+    description: "Deep straight-on / logo 3PT",
+    expectedPct: 27,
+  },
+  deep_three_right: {
+    id: "deep_three_right",
+    label: "Deep Right 3PT",
+    pts: 3,
+    description: "Deep right wing well beyond the 3PT line",
+    expectedPct: 26,
+  },
 };
+
+export type CourtZoneShape = {
+  id: ShotZoneId;
+  pts: 2 | 3;
+  shortLabel: string;
+  pillLabel: string;
+  path: string;
+  labelX: number;
+  labelY: number;
+  subY: number;
+  isDeep?: boolean;
+};
+
+export const COURT_VIEWBOX = "0 0 300 265";
+
+/** Shared half-court SVG zone shapes used by the heatmap, shot pad, and post-make zone popup. */
+export const COURT_ZONE_SHAPES: readonly CourtZoneShape[] = [
+  {
+    id: "layup",
+    pts: 2,
+    shortLabel: "Layup",
+    pillLabel: "Layup (Rim)",
+    path: "M 118 5 L 182 5 L 182 32 A 32 32 0 0 1 118 32 Z",
+    labelX: 150,
+    labelY: 46,
+    subY: 57,
+  },
+  {
+    id: "paint",
+    pts: 2,
+    shortLabel: "Paint",
+    pillLabel: "Paint / Key",
+    path: "M 105 5 L 118 5 L 118 32 A 32 32 0 0 0 182 32 L 182 5 L 195 5 L 195 112 L 105 112 Z",
+    labelX: 150,
+    labelY: 84,
+    subY: 97,
+  },
+  {
+    id: "mid_left",
+    pts: 2,
+    shortLabel: "Mid L",
+    pillLabel: "Mid Left",
+    path: "M 25 5 L 105 5 L 105 173 A 125 110 0 0 1 25 70 Z",
+    labelX: 65,
+    labelY: 74,
+    subY: 88,
+  },
+  {
+    id: "mid_top",
+    pts: 2,
+    shortLabel: "Mid Top",
+    pillLabel: "Mid Top (Key)",
+    path: "M 105 112 L 195 112 L 195 173 A 125 110 0 0 1 105 173 Z",
+    labelX: 150,
+    labelY: 140,
+    subY: 153,
+  },
+  {
+    id: "mid_right",
+    pts: 2,
+    shortLabel: "Mid R",
+    pillLabel: "Mid Right",
+    path: "M 195 5 L 275 5 L 275 70 A 125 110 0 0 1 195 173 Z",
+    labelX: 235,
+    labelY: 74,
+    subY: 88,
+  },
+  {
+    id: "three_left",
+    pts: 3,
+    shortLabel: "3PT L",
+    pillLabel: "Left 3PT",
+    path: "M 5 5 L 25 5 L 25 70 A 125 110 0 0 0 88 165 L 75 205 L 5 162 Z",
+    labelX: 38,
+    labelY: 132,
+    subY: 145,
+  },
+  {
+    id: "three_top",
+    pts: 3,
+    shortLabel: "3PT Top",
+    pillLabel: "Top 3PT",
+    path: "M 88 165 A 125 110 0 0 0 212 165 L 225 205 L 75 205 Z",
+    labelX: 150,
+    labelY: 186,
+    subY: 198,
+  },
+  {
+    id: "three_right",
+    pts: 3,
+    shortLabel: "3PT R",
+    pillLabel: "Right 3PT",
+    path: "M 275 5 L 295 5 L 295 162 L 225 205 L 212 165 A 125 110 0 0 0 275 70 Z",
+    labelX: 262,
+    labelY: 132,
+    subY: 145,
+  },
+  {
+    id: "deep_three_left",
+    pts: 3,
+    shortLabel: "Deep L",
+    pillLabel: "Deep Left 3",
+    path: "M 5 162 L 75 205 L 62 260 L 5 260 Z",
+    labelX: 37,
+    labelY: 222,
+    subY: 235,
+    isDeep: true,
+  },
+  {
+    id: "deep_three_top",
+    pts: 3,
+    shortLabel: "Deep Top",
+    pillLabel: "Deep Top 3",
+    path: "M 75 205 L 225 205 L 238 260 L 62 260 Z",
+    labelX: 150,
+    labelY: 230,
+    subY: 243,
+    isDeep: true,
+  },
+  {
+    id: "deep_three_right",
+    pts: 3,
+    shortLabel: "Deep R",
+    pillLabel: "Deep Right 3",
+    path: "M 225 205 L 295 162 L 295 260 L 238 260 Z",
+    labelX: 263,
+    labelY: 222,
+    subY: 235,
+    isDeep: true,
+  },
+];
 
 export type ZoneStat = {
   id: ShotZoneId;
@@ -111,12 +277,17 @@ export type ShotTotals = {
 type Tallies = Record<ShotZoneId, { fgm: number; fga: number }>;
 
 const emptyTallies = (): Tallies => ({
+  layup: { fgm: 0, fga: 0 },
   paint: { fgm: 0, fga: 0 },
   mid_left: { fgm: 0, fga: 0 },
+  mid_top: { fgm: 0, fga: 0 },
   mid_right: { fgm: 0, fga: 0 },
   three_left: { fgm: 0, fga: 0 },
-  three_right: { fgm: 0, fga: 0 },
   three_top: { fgm: 0, fga: 0 },
+  three_right: { fgm: 0, fga: 0 },
+  deep_three_left: { fgm: 0, fga: 0 },
+  deep_three_top: { fgm: 0, fga: 0 },
+  deep_three_right: { fgm: 0, fga: 0 },
 });
 
 export function isShotZone(value: unknown): value is ShotZoneId {
@@ -192,33 +363,60 @@ export function computeShotProfile(
   }
 
   const tagged2a =
-    tallies.paint.fga + tallies.mid_left.fga + tallies.mid_right.fga;
+    tallies.layup.fga +
+    tallies.paint.fga +
+    tallies.mid_left.fga +
+    tallies.mid_top.fga +
+    tallies.mid_right.fga;
   const tagged2m =
-    tallies.paint.fgm + tallies.mid_left.fgm + tallies.mid_right.fgm;
+    tallies.layup.fgm +
+    tallies.paint.fgm +
+    tallies.mid_left.fgm +
+    tallies.mid_top.fgm +
+    tallies.mid_right.fgm;
   const tagged3a =
-    tallies.three_left.fga + tallies.three_right.fga + tallies.three_top.fga;
+    tallies.three_left.fga +
+    tallies.three_right.fga +
+    tallies.three_top.fga +
+    tallies.deep_three_left.fga +
+    tallies.deep_three_right.fga +
+    tallies.deep_three_top.fga;
   const tagged3m =
-    tallies.three_left.fgm + tallies.three_right.fgm + tallies.three_top.fgm;
+    tallies.three_left.fgm +
+    tallies.three_right.fgm +
+    tallies.three_top.fgm +
+    tallies.deep_three_left.fgm +
+    tallies.deep_three_right.fgm +
+    tallies.deep_three_top.fgm;
 
-  // Untagged shots: in pickup 3v3, ~68% of 2s are paint/rim, ~16% mid-left, ~16% mid-right;
-  // 3s are ~35% top of arc, ~33% left wing, ~32% right wing.
+  // Untagged shots: spread estimated misses/makes across primary 2PT & 3PT areas.
   const untagged2a = Math.max(0, totals.fg2a - tagged2a);
   const untagged2m = Math.max(0, totals.fg2m - tagged2m);
 
   if (untagged2a > 0) {
-    const paintAtt = Math.round(untagged2a * 0.68);
-    const midLAtt = Math.floor((untagged2a - paintAtt) / 2);
-    const midRAtt = untagged2a - paintAtt - midLAtt;
+    const layupAtt = Math.round(untagged2a * 0.44);
+    const paintAtt = Math.round(untagged2a * 0.24);
+    const midRest = Math.max(0, untagged2a - layupAtt - paintAtt);
+    const midLAtt = Math.floor(midRest / 3);
+    const midTAtt = Math.floor(midRest / 3);
+    const midRAtt = midRest - midLAtt - midTAtt;
 
-    const paintMakes = Math.min(paintAtt, Math.round(untagged2m * 0.72));
-    const restMakes = Math.max(0, untagged2m - paintMakes);
-    const midLMakes = Math.min(midLAtt, Math.floor(restMakes / 2));
-    const midRMakes = Math.min(midRAtt, restMakes - midLMakes);
+    const rimMakes = Math.min(layupAtt + paintAtt, Math.round(untagged2m * 0.72));
+    const layupMakes = Math.min(layupAtt, Math.round(rimMakes * 0.68));
+    const paintMakes = Math.min(paintAtt, rimMakes - layupMakes);
+    const restMakes = Math.max(0, untagged2m - layupMakes - paintMakes);
+    const midLMakes = Math.min(midLAtt, Math.floor(restMakes / 3));
+    const midTMakes = Math.min(midTAtt, Math.floor(restMakes / 3));
+    const midRMakes = Math.min(midRAtt, restMakes - midLMakes - midTMakes);
 
+    tallies.layup.fga += layupAtt;
+    tallies.layup.fgm += layupMakes;
     tallies.paint.fga += paintAtt;
     tallies.paint.fgm += paintMakes;
     tallies.mid_left.fga += midLAtt;
     tallies.mid_left.fgm += midLMakes;
+    tallies.mid_top.fga += midTAtt;
+    tallies.mid_top.fgm += midTMakes;
     tallies.mid_right.fga += midRAtt;
     tallies.mid_right.fgm += midRMakes;
   }
@@ -280,10 +478,16 @@ export function computeShotProfile(
     };
   }
 
-  const paintShots = tallies.paint.fga;
-  const midShots = tallies.mid_left.fga + tallies.mid_right.fga;
+  const paintShots = tallies.layup.fga + tallies.paint.fga;
+  const midShots =
+    tallies.mid_left.fga + tallies.mid_top.fga + tallies.mid_right.fga;
   const threeShots =
-    tallies.three_left.fga + tallies.three_right.fga + tallies.three_top.fga;
+    tallies.three_left.fga +
+    tallies.three_right.fga +
+    tallies.three_top.fga +
+    tallies.deep_three_left.fga +
+    tallies.deep_three_right.fga +
+    tallies.deep_three_top.fga;
 
   const distribution = {
     paint: totalFga > 0 ? Math.round((paintShots / totalFga) * 100) : 0,

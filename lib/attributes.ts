@@ -492,7 +492,7 @@ export function computePlayerAttributeProfiles(
 
   const accById = new Map<number, Acc>(players.map((p) => [p.id, empty()]));
 
-  // Aggregate real court-zone tags (paint, mid_left, mid_right) when logged.
+  // Aggregate real court-zone tags (layup, paint, mid-range) when logged.
   const zoneByPlayer = new Map<
     number,
     { paintM: number; paintA: number; midM: number; midA: number }
@@ -506,10 +506,14 @@ export function computePlayerAttributeProfiles(
       midM: 0,
       midA: 0,
     };
-    if (zr.zone === "paint") {
+    if (zr.zone === "layup" || zr.zone === "paint") {
       z.paintA++;
       if (zr.made) z.paintM++;
-    } else if (zr.zone === "mid_left" || zr.zone === "mid_right") {
+    } else if (
+      zr.zone === "mid_left" ||
+      zr.zone === "mid_top" ||
+      zr.zone === "mid_right"
+    ) {
       z.midA++;
       if (zr.made) z.midM++;
     }

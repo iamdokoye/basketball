@@ -32,14 +32,19 @@ export const EVENT_TYPES = [
   "POSS",
 ] as const;
 
-/** The six half-court zones a shot can be tagged with (see lib/shotZones.ts for the court map). */
+/** The half-court zones a shot can be tagged with (see lib/shotZones.ts for the court map). */
 export const SHOT_ZONE_IDS = [
+  "layup",
   "paint",
   "mid_left",
+  "mid_top",
   "mid_right",
   "three_left",
-  "three_right",
   "three_top",
+  "three_right",
+  "deep_three_left",
+  "deep_three_top",
+  "deep_three_right",
 ] as const;
 export type ShotZoneId = (typeof SHOT_ZONE_IDS)[number];
 

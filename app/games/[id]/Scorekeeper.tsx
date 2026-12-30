@@ -41,6 +41,7 @@ import { CourtAudioControls } from "@/app/components/CourtAudio";
 import { LiveMomentumMeter } from "@/app/components/LiveMomentumMeter";
 import { LiveWinProbability } from "@/app/components/LiveWinProbability";
 import { MiniCourtShotPad } from "@/app/components/MiniCourtShotPad";
+import { ShotZoneModal } from "@/app/components/ShotZoneModal";
 import {
   playBuzzer,
   playCheer,
@@ -200,6 +201,12 @@ export default function Scorekeeper({
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [mode, setMode] = useScoreMode(initialMode);
   const [follow, setFollow] = useState<FollowState | null>(null);
+  const [zonePrompt, setZonePrompt] = useState<{
+    grp: string;
+    playerId: number;
+    pts: 2 | 3;
+    assistedById?: number;
+  } | null>(null);
   const [padSel, setPadSel] = useState<number | null>(null);
   /** Plays a spoken or typed sentence saved without asking, kept for the Undo message. */
   const [saved, setSaved] = useState<{ text: string; grps: string[] } | null>(null);
@@ -216,7 +223,7 @@ export default function Scorekeeper({
     initialRoster,
     initialTarget: target,
     initialWinBy: winBy,
-    paused: sheet !== null || voiceOpen || targetOpen,
+    paused: sheet !== null || voiceOpen || targetOpen || zonePrompt !== null,
     onFinished: () => router.refresh(),
   });
   const events = sync.events;
@@ -550,6 +557,7 @@ export default function Scorekeeper({
     setSheet(null);
     setLocalError(null);
     setFollow(null);
+    setZonePrompt(null);
     setSaved(null);
 
     // Audio SFX feedback
@@ -698,13 +706,18 @@ export default function Scorekeeper({
           options: [
             ...mates(p).map((m) => ({
               label: m.name,
-              onPick: () =>
-                commit([make, { playerId: m.id, type: "AST" as const }]),
+              onPick: () => {
+                const grp = commit([make, { playerId: m.id, type: "AST" as const }]);
+                setZonePrompt({ grp, playerId: p.id, pts: shot, assistedById: m.id });
+              },
             })),
             {
               label: "Unassisted",
               tone: "neutral" as const,
-              onPick: () => commit([make]),
+              onPick: () => {
+                const grp = commit([make]);
+                setZonePrompt({ grp, playerId: p.id, pts: shot });
+              },
             },
           ],
         },
@@ -1042,6 +1055,14 @@ export default function Scorekeeper({
     const evs: Ev[] = [{ playerId: p.id, type }];
     if (zone) evs.push({ playerId: p.id, type: "ZONE", zone });
     const grp = commit(evs);
+    if (type.startsWith("MAKE") && !zone && mates(p).length === 0) {
+      setZonePrompt({
+        grp,
+        playerId: p.id,
+        pts: type === "MAKE3" ? 3 : 2,
+      });
+      return;
+    }
     setFollow({
       grp,
       kind: type.startsWith("MAKE") ? "assist" : "rebound",
@@ -1097,12 +1118,57 @@ export default function Scorekeeper({
       }));
     let out: { title: string; groups: ChipGroup[] };
     switch (f.kind) {
-      case "assist":
+      case "assist": {
+        const makeEv = last?.events.find(
+          (e) => e.type === "MAKE2" || e.type === "MAKE3",
+        );
+        const pts: 2 | 3 = makeEv?.type === "MAKE3" ? 3 : 2;
+        const alreadyHasZone = Boolean(
+          last?.events.some((e) => e.type === "ZONE"),
+        );
         out = {
           title: `${who} scored · assist?`,
-          groups: [{ chips: chipsFor(mates(p), "AST", "good") }],
+          groups: [
+            {
+              chips: [
+                ...mates(p).map((m) => ({
+                  key: `AST-${m.id}`,
+                  label: shortName(m.name),
+                  tone: "good" as const,
+                  onPick: () =>
+                    attach([{ playerId: m.id, type: "AST" }], (newGrp) => {
+                      if (!alreadyHasZone) {
+                        setZonePrompt({
+                          grp: newGrp,
+                          playerId: p.id,
+                          pts,
+                          assistedById: m.id,
+                        });
+                      }
+                      return null;
+                    }),
+                })),
+                {
+                  key: "unassisted",
+                  label: "Unassisted",
+                  tone: "neutral" as const,
+                  onPick: () => {
+                    setFollow(null);
+                    if (!alreadyHasZone) {
+                      setZonePrompt({
+                        grp: f.grp,
+                        playerId: p.id,
+                        pts,
+                      });
+                    }
+                  },
+                },
+              ],
+            },
+          ],
         };
         break;
+      }
       case "rebound":
         out = {
           title: `${who} missed · rebound?`,
@@ -1284,6 +1350,32 @@ export default function Scorekeeper({
   const view = readOnly ? "classic" : mode;
   // The follow-up only belongs to the latest play: another play, an undo or a delete clears it.
   const followNow = follow && last?.grp === follow.grp ? followView(follow) : null;
+  const activeZonePrompt =
+    zonePrompt && groups.some((g) => g.grp === zonePrompt.grp) ? zonePrompt : null;
+
+  function pickShotZone(zone: ShotZoneId) {
+    if (!activeZonePrompt) return;
+    const g = groups.find((x) => x.grp === activeZonePrompt.grp);
+    if (!g) {
+      setZonePrompt(null);
+      return;
+    }
+    navigator.vibrate?.(12);
+    const base: Ev[] = g.events
+      .filter((e) => e.type !== "ZONE")
+      .map((e) => ({
+        playerId: e.playerId,
+        type: e.type,
+        ...(e.team ? { team: e.team } : {}),
+        ...(e.zone ? { zone: e.zone } : {}),
+      }));
+    sync.remove(g.grp);
+    sync.add(
+      [...base, { playerId: activeZonePrompt.playerId, type: "ZONE", zone }],
+      g.events[0].at,
+    );
+    setZonePrompt(null);
+  }
   const padPlayer =
     roster.find((p) => p.id === padSel && court.has(p.id)) ?? null;
 
@@ -2458,6 +2550,21 @@ export default function Scorekeeper({
             )}
           </div>
         </div>
+      )}
+
+      {/* Post-make Shot Zone popup (after assist logged) */}
+      {!readOnly && activeZonePrompt && (
+        <ShotZoneModal
+          shooterName={shortName(nameOf(activeZonePrompt.playerId))}
+          pts={activeZonePrompt.pts}
+          assistedByName={
+            activeZonePrompt.assistedById
+              ? shortName(nameOf(activeZonePrompt.assistedById))
+              : null
+          }
+          onSelectZone={pickShotZone}
+          onSkip={() => setZonePrompt(null)}
+        />
       )}
 
       {/* Action sheet */}
