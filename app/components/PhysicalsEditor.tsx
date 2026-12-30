@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { updatePlayerPhysicals } from "@/lib/actions";
 import {
   cmToFeetInches,
-  feetInchesToCm,
+  feetInchesToCmKeeping,
   formatHeight,
   formatWeight,
   kgToLbs,
@@ -18,12 +18,14 @@ export function PhysicalsEditor({
   playerId,
   currentHeightCm,
   currentWeightKg,
+  currentWingspanCm,
   canEdit = true,
   compact = false,
 }: {
   playerId: number;
   currentHeightCm?: number | null;
   currentWeightKg?: number | null;
+  currentWingspanCm?: number | null;
   canEdit?: boolean;
   compact?: boolean;
 }) {
@@ -35,6 +37,13 @@ export function PhysicalsEditor({
   const [feet, setFeet] = useState(currentHeightCm ? String(initFt.feet) : "");
   const [inches, setInches] = useState(currentHeightCm ? String(initFt.inches) : "");
   const [cmInput, setCmInput] = useState(currentHeightCm ? String(currentHeightCm) : "");
+
+  const initWs = currentWingspanCm ? cmToFeetInches(currentWingspanCm) : null;
+  const [wsFeet, setWsFeet] = useState(initWs ? String(initWs.feet) : "");
+  const [wsInches, setWsInches] = useState(initWs ? String(initWs.inches) : "");
+  const [wsCmInput, setWsCmInput] = useState(
+    currentWingspanCm ? String(currentWingspanCm) : "",
+  );
 
   const [kgInput, setKgInput] = useState(currentWeightKg ? String(currentWeightKg) : "");
   const [lbsInput, setLbsInput] = useState(
@@ -49,6 +58,10 @@ export function PhysicalsEditor({
     setFeet(ft ? String(ft.feet) : "");
     setInches(ft ? String(ft.inches) : "");
     setCmInput(currentHeightCm ? String(currentHeightCm) : "");
+    const ws = currentWingspanCm ? cmToFeetInches(currentWingspanCm) : null;
+    setWsFeet(ws ? String(ws.feet) : "");
+    setWsInches(ws ? String(ws.inches) : "");
+    setWsCmInput(currentWingspanCm ? String(currentWingspanCm) : "");
     setKgInput(currentWeightKg ? String(currentWeightKg) : "");
     setLbsInput(currentWeightKg ? String(kgToLbs(currentWeightKg)) : "");
     setError(null);
@@ -61,7 +74,12 @@ export function PhysicalsEditor({
       const f = Number(feet);
       const i = Number(inches || 0);
       if (feet.trim() !== "" && Number.isFinite(f) && Number.isFinite(i)) {
-        setCmInput(String(feetInchesToCm(f, i)));
+        setCmInput(String(feetInchesToCmKeeping(f, i, currentHeightCm)));
+      }
+      const wf = Number(wsFeet);
+      const wi = Number(wsInches || 0);
+      if (wsFeet.trim() !== "" && Number.isFinite(wf) && Number.isFinite(wi)) {
+        setWsCmInput(String(feetInchesToCmKeeping(wf, wi, currentWingspanCm)));
       }
     } else {
       const cm = Number(cmInput);
@@ -69,6 +87,12 @@ export function PhysicalsEditor({
         const fi = cmToFeetInches(cm);
         setFeet(String(fi.feet));
         setInches(String(fi.inches));
+      }
+      const wcm = Number(wsCmInput);
+      if (wsCmInput.trim() !== "" && Number.isFinite(wcm) && wcm > 0) {
+        const wfi = cmToFeetInches(wcm);
+        setWsFeet(String(wfi.feet));
+        setWsInches(String(wfi.inches));
       }
     }
     setHeightUnit(next);
@@ -103,7 +127,7 @@ export function PhysicalsEditor({
           setError("Enter valid feet (4–7) and inches (0–11).");
           return;
         }
-        nextHeightCm = feetInchesToCm(f, i);
+        nextHeightCm = feetInchesToCmKeeping(f, i, currentHeightCm);
       }
     } else if (cmInput.trim() !== "") {
       const cm = Math.round(Number(cmInput));
@@ -133,8 +157,33 @@ export function PhysicalsEditor({
       nextWeightKg = lbsToKg(lbs);
     }
 
+    let nextWingspanCm: number | null = null;
+    if (heightUnit === "ft") {
+      if (wsFeet.trim() !== "" || wsInches.trim() !== "") {
+        const wf = Number(wsFeet);
+        const wi = wsInches.trim() === "" ? 0 : Number(wsInches);
+        if (!Number.isInteger(wf) || !Number.isInteger(wi) || wf < 4 || wf > 8 || wi < 0 || wi > 11) {
+          setError("Enter valid wingspan feet (4–8) and inches (0–11), or leave blank.");
+          return;
+        }
+        nextWingspanCm = feetInchesToCmKeeping(wf, wi, currentWingspanCm);
+      }
+    } else if (wsCmInput.trim() !== "") {
+      const wcm = Math.round(Number(wsCmInput));
+      if (!Number.isFinite(wcm) || wcm < 120 || wcm > 255) {
+        setError("Wingspan must be between 120 and 255 cm (or blank).");
+        return;
+      }
+      nextWingspanCm = wcm;
+    }
+
     startTransition(async () => {
-      const res = await updatePlayerPhysicals(playerId, nextHeightCm, nextWeightKg);
+      const res = await updatePlayerPhysicals(
+        playerId,
+        nextHeightCm,
+        nextWeightKg,
+        nextWingspanCm,
+      );
       if (res.ok) {
         setEditing(false);
       } else {
@@ -144,6 +193,12 @@ export function PhysicalsEditor({
   }
 
   if (!editing) {
+    const wsDisplay =
+      currentWingspanCm && currentWingspanCm !== currentHeightCm
+        ? `WS ${formatHeight(currentWingspanCm)}`
+        : currentHeightCm
+          ? "WS = height"
+          : null;
     return (
       <div
         className={`glass-1 flex items-center justify-between gap-3 rounded-2xl ${
@@ -155,13 +210,21 @@ export function PhysicalsEditor({
             📏
           </span>
           <div>
-            <div className="text-xs font-semibold text-muted">Height &amp; Weight</div>
+            <div className="text-xs font-semibold text-muted">
+              Height, Weight &amp; Wingspan
+            </div>
             <div className="text-sm font-bold text-ink">
               {currentHeightCm || currentWeightKg ? (
                 <span className="tabular">
                   {currentHeightCm ? formatHeight(currentHeightCm) : "Height unset"}
                   <span className="mx-1.5 text-muted/60">·</span>
                   {currentWeightKg ? formatWeight(currentWeightKg) : "Weight unset"}
+                  {wsDisplay && (
+                    <>
+                      <span className="mx-1.5 text-muted/60">·</span>
+                      <span className="text-xs font-semibold text-muted">{wsDisplay}</span>
+                    </>
+                  )}
                 </span>
               ) : (
                 <span className="text-muted">Not set yet</span>
@@ -189,7 +252,7 @@ export function PhysicalsEditor({
     >
       <div className="flex items-center justify-between">
         <span className="text-xs font-bold uppercase tracking-wider text-muted">
-          Height &amp; Weight
+          Height, Weight &amp; Wingspan
         </span>
         <button
           type="button"
@@ -330,6 +393,62 @@ export function PhysicalsEditor({
             </div>
           )}
         </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-xs font-semibold text-ink">
+            Wingspan{" "}
+            <span className="font-normal text-muted">
+              (optional — defaults to height)
+            </span>
+          </label>
+        </div>
+
+        {heightUnit === "ft" ? (
+          <div className="flex items-center gap-2 sm:max-w-xs">
+            <div className="flex flex-1 items-center gap-1 rounded-xl border border-black/10 bg-white/80 px-3 py-1.5">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={4}
+                max={8}
+                value={wsFeet}
+                onChange={(e) => setWsFeet(e.target.value)}
+                placeholder={feet || "same"}
+                className="w-full bg-transparent text-sm font-bold text-ink outline-none"
+              />
+              <span className="text-xs font-semibold text-muted">ft</span>
+            </div>
+            <div className="flex flex-1 items-center gap-1 rounded-xl border border-black/10 bg-white/80 px-3 py-1.5">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={11}
+                value={wsInches}
+                onChange={(e) => setWsInches(e.target.value)}
+                placeholder={inches || "0"}
+                className="w-full bg-transparent text-sm font-bold text-ink outline-none"
+              />
+              <span className="text-xs font-semibold text-muted">in</span>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1 rounded-xl border border-black/10 bg-white/80 px-3 py-1.5 sm:max-w-xs">
+            <input
+              type="number"
+              inputMode="numeric"
+              min={120}
+              max={255}
+              value={wsCmInput}
+              onChange={(e) => setWsCmInput(e.target.value)}
+              placeholder={cmInput ? `Same (${cmInput})` : "Same as height"}
+              className="w-full bg-transparent text-sm font-bold text-ink outline-none"
+            />
+            <span className="text-xs font-semibold text-muted">cm</span>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-between gap-2">

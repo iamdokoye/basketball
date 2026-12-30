@@ -26,6 +26,7 @@ const WIN_WEIGHT = 1.2;
 export function playerStrengths(
   career: CareerLine[],
   profiles?: Map<number, PlayerAttributeProfile>,
+  fatigueByPlayer?: Map<number, number>,
 ): Map<number, number> {
   const played = career.filter((c) => c.gp > 0);
   const ratings = played.map((c) => averageRating(c.ratingSum, c.ratingW));
@@ -45,9 +46,10 @@ export function playerStrengths(
     const shrunkWin = (c.wins + wPrior * 0.5) / (decided + wPrior);
     const perfStrength = shrunkRating + winWeight * (shrunkWin - 0.5);
 
+    const fatigue = fatigueByPlayer?.get(c.playerId) ?? 0;
     const profile = profiles?.get(c.playerId);
     if (!profile) {
-      out.set(c.playerId, perfStrength);
+      out.set(c.playerId, perfStrength - fatigue);
       continue;
     }
     const scoutCentered =
@@ -56,7 +58,7 @@ export function playerStrengths(
       c.gp > 0 ? (c.gp / (c.gp + SCOUT_BLEND_GAMES)) * 0.82 : 0;
     out.set(
       c.playerId,
-      perfWeight * perfStrength + (1 - perfWeight) * scoutCentered,
+      perfWeight * perfStrength + (1 - perfWeight) * scoutCentered - fatigue,
     );
   }
   return out;
@@ -96,7 +98,7 @@ function pillarSpread(
   pillars?: (id: number) => BalancePillars,
 ): number {
   if (!pillars) return 0;
-  const keys: (keyof BalancePillars)[] = ["shooting", "sizeRim", "creation"];
+  const keys = ["shooting", "sizeRim", "creation"] as const;
   let total = 0;
   for (const k of keys) {
     const avgs = teams.map((t) =>
@@ -104,7 +106,24 @@ function pillarSpread(
     );
     total += Math.max(...avgs) - Math.min(...avgs);
   }
-  return total / keys.length;
+  let rolePenalty = 0;
+  const roles = ["handler", "wing", "big"] as const;
+  const hasAnyRole = teams.some((t) => t.some((id) => pillars(id).role3v3));
+  if (hasAnyRole) {
+    for (const r of roles) {
+      const counts = teams.map((t) =>
+        t.reduce((acc, id) => {
+          const role = pillars(id).role3v3;
+          if (role === r) return acc + 1;
+          if (role === "versatile") return acc + 0.35;
+          return acc;
+        }, 0),
+      );
+      rolePenalty += Math.max(...counts) - Math.min(...counts);
+    }
+    rolePenalty /= roles.length;
+  }
+  return total / keys.length + 0.35 * rolePenalty;
 }
 
 /**

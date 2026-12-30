@@ -25,6 +25,8 @@ import { ClaimPlayer, SwitchPlayer } from "@/app/components/ClaimPlayer";
 import { PlayerBadges } from "@/app/components/PlayerBadges";
 import { PlayerMilestonesCard } from "@/app/components/PlayerMilestonesCard";
 import { PlayerScoutingReport } from "@/app/components/PlayerScoutingReport";
+import { ScoutingProfileCard } from "@/app/components/ScoutingProfileCard";
+import { computePlayerAttributeProfiles } from "@/lib/attributes";
 import { RatingTrend, type TrendPoint } from "@/app/components/RatingTrend";
 
 export const dynamic = "force-dynamic";
@@ -85,6 +87,11 @@ export default async function MePage() {
     finalGames.length,
   );
   const ranked = rows.find((r) => r.playerId === playerId);
+  const attributeProfile = computePlayerAttributeProfiles(
+    players,
+    games,
+    leagueTimeZone(),
+  ).get(playerId)!;
 
   // Everything this player has finished, newest first.
   const log = finalGames
@@ -388,6 +395,8 @@ export default async function MePage() {
 
       <PlayerScoutingReport report={scoutingReport} />
 
+      <ScoutingProfileCard profile={attributeProfile} />
+
       <section className="space-y-2">
         <h2 className="label px-1">Your details</h2>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -396,6 +405,7 @@ export default async function MePage() {
           playerId={player.id}
           currentHeightCm={player.heightCm}
           currentWeightKg={player.weightKg}
+          currentWingspanCm={player.wingspanCm}
         />
       </div>
       </section>

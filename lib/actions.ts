@@ -9,7 +9,7 @@ import {
   getAccess,
   startAdminSession,
 } from "./access";
-import { cleanAttributesInput } from "./attributes";
+import { cleanAttributesInput, parseRole3v3 } from "./attributes";
 import { readMe } from "./identity";
 import { db, fetchAll } from "./supabase";
 import { cleanNicknames } from "./nicknames";
@@ -229,13 +229,15 @@ export async function updatePlayerJersey(
 }
 
 /**
- * Updates a player's height (cm) and weight (kg). Allowed for the player who claimed this
- * profile on their device, during the open scoring window, or anytime for an admin.
+ * Updates a player's height (cm), weight (kg), and optional wingspan (cm).
+ * Allowed for the player who claimed this profile on their device, during the open scoring
+ * window, or anytime for an admin. Passing `wingspanCm === undefined` preserves the stored value.
  */
 export async function updatePlayerPhysicals(
   playerId: number,
   heightCm: number | null,
   weightKg: number | null,
+  wingspanCm?: number | null,
 ): Promise<ActionResult> {
   if (!isId(playerId)) return fail(GENERIC);
   const [access, me] = await Promise.all([getAccess(), readMe()]);
@@ -261,15 +263,63 @@ export async function updatePlayerPhysicals(
     cleanWeight = w;
   }
 
+  const updatePatch: {
+    height_cm: number | null;
+    weight_kg: number | null;
+    wingspan_cm?: number | null;
+  } = { height_cm: cleanHeight, weight_kg: cleanWeight };
+
+  if (wingspanCm !== undefined) {
+    let cleanWingspan: number | null = null;
+    if (wingspanCm !== null) {
+      const ws = Math.round(Number(wingspanCm));
+      if (!Number.isFinite(ws) || ws < 120 || ws > 255) {
+        return fail("Wingspan must be between 120 cm (3'11\") and 255 cm (8'4\").");
+      }
+      cleanWingspan = ws;
+    }
+    updatePatch.wingspan_cm = cleanWingspan;
+  }
+
   const { error } = await db()
     .from("players")
-    .update({ height_cm: cleanHeight, weight_kg: cleanWeight })
+    .update(updatePatch)
     .eq("id", playerId);
   if (error) {
     return fail(
       ["42703", "PGRST204"].includes(error.code ?? "")
         ? NEEDS_ATTRIBUTES_UPDATE
-        : "Couldn't save height and weight. Try again.",
+        : "Couldn't save physical measurements. Try again.",
+    );
+  }
+
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** Updates a player's 3v3 role override ('handler' | 'wing' | 'big' | 'versatile' | null for auto). Admin only. */
+export async function updatePlayerRole3v3(
+  playerId: number,
+  rawRole: string | null,
+): Promise<ActionResult> {
+  const denied = await needAdmin();
+  if (denied) return denied;
+  if (!isId(playerId)) return fail(GENERIC);
+
+  const cleanRole = rawRole ? parseRole3v3(rawRole) : null;
+  if (rawRole && !cleanRole) {
+    return fail("Role must be handler, wing, big, versatile, or auto.");
+  }
+
+  const { error } = await db()
+    .from("players")
+    .update({ role_3v3: cleanRole })
+    .eq("id", playerId);
+  if (error) {
+    return fail(
+      ["42703", "PGRST204"].includes(error.code ?? "")
+        ? NEEDS_ATTRIBUTES_UPDATE
+        : "Couldn't save 3v3 role. Try again.",
     );
   }
 

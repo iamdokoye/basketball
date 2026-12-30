@@ -2,17 +2,33 @@
 
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { updatePlayerAttributes, updatePlayerPhysicals } from "@/lib/actions";
+import {
+  updatePlayerAttributes,
+  updatePlayerPhysicals,
+  updatePlayerRole3v3,
+} from "@/lib/actions";
 import {
   ATTRIBUTE_KEYS,
   ATTRIBUTE_META,
+  ROLE_3V3_KEYS,
+  ROLE_3V3_META,
   cmToFeetInches,
-  feetInchesToCm,
+  feetInchesToCmKeeping,
   formatHeightShort,
   type AttributeKey,
+  type AttributePillarKey,
   type PlayerAttributeOverrides,
   type PlayerAttributes,
+  type Role3v3,
+  type RoleScores,
 } from "@/lib/attributes";
+
+const PILLAR_GROUPS: { label: AttributePillarKey; short: string; count: number }[] = [
+  { label: "Scoring", short: "Scoring", count: 3 },
+  { label: "Playmaking", short: "Playmaking", count: 2 },
+  { label: "Defense & Glass", short: "Defense & Glass", count: 3 },
+  { label: "Athleticism", short: "Athleticism", count: 4 },
+];
 
 export type AdminPlayerRow = {
   id: number;
@@ -27,6 +43,14 @@ export type AdminPlayerRow = {
   strength: number;
   heightCm: number | null;
   weightKg: number | null;
+  wingspanCm: number | null;
+  /** False when there are no games or manual ratings yet: role and versatility show as unrated. */
+  rated: boolean;
+  role3v3: Role3v3;
+  derivedRole3v3: Role3v3;
+  role3v3Override: Role3v3 | null;
+  versatility: number;
+  roleScores: RoleScores;
   derived: PlayerAttributes;
   effective: PlayerAttributes;
   overrides: PlayerAttributeOverrides;
@@ -53,6 +77,8 @@ type SortCol =
   | "strength"
   | "height"
   | "weight"
+  | "role"
+  | "versatility"
   | AttributeKey
   | "ppg"
   | "pts"
@@ -64,6 +90,11 @@ type SortCol =
   | "blk"
   | "tov"
   | "mpg";
+
+/** A role worth showing: set by an admin, or worked out from real ratings. */
+function hasRole(r: AdminPlayerRow): boolean {
+  return r.rated || r.role3v3Override !== null;
+}
 
 function pct(m: number, a: number): number {
   return a > 0 ? (m / a) * 100 : -1;
@@ -130,7 +161,10 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
   // Editor state for the expanded row
   const [feet, setFeet] = useState("");
   const [inches, setInches] = useState("");
+  const [wsFeet, setWsFeet] = useState("");
+  const [wsInches, setWsInches] = useState("");
   const [weightKg, setWeightKg] = useState("");
+  const [roleOverride, setRoleOverride] = useState<string>("");
   const [draftAttrs, setDraftAttrs] = useState<Record<AttributeKey, string>>(
     {} as Record<AttributeKey, string>,
   );
@@ -145,7 +179,11 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
     const fi = r.heightCm ? cmToFeetInches(r.heightCm) : null;
     setFeet(fi ? String(fi.feet) : "");
     setInches(fi ? String(fi.inches) : "");
+    const ws = r.wingspanCm ? cmToFeetInches(r.wingspanCm) : null;
+    setWsFeet(ws ? String(ws.feet) : "");
+    setWsInches(ws ? String(ws.inches) : "");
     setWeightKg(r.weightKg ? String(r.weightKg) : "");
+    setRoleOverride(r.role3v3Override ?? "");
     const attrs = {} as Record<AttributeKey, string>;
     for (const k of ATTRIBUTE_KEYS) {
       attrs[k] = r.overrides[k] !== undefined ? String(r.overrides[k]) : "";
@@ -180,6 +218,10 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
           return r.heightCm ?? -1;
         case "weight":
           return r.weightKg ?? -1;
+        case "role":
+          return hasRole(r) ? ROLE_3V3_META[r.role3v3].short : "";
+        case "versatility":
+          return r.rated ? r.versatility : -1;
         case "ppg":
           return r.gp > 0 ? r.pts / r.gp : -1;
         case "pts":
@@ -226,7 +268,18 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
         setStatusMsg({ ok: false, text: "Enter valid feet (4–7) and inches (0–11)." });
         return;
       }
-      nextHeight = feetInchesToCm(f, i);
+      nextHeight = feetInchesToCmKeeping(f, i, r.heightCm);
+    }
+
+    let nextWingspan: number | null = null;
+    if (wsFeet.trim() !== "" || wsInches.trim() !== "") {
+      const wf = Number(wsFeet);
+      const wi = wsInches.trim() === "" ? 0 : Number(wsInches);
+      if (!Number.isInteger(wf) || !Number.isInteger(wi) || wf < 4 || wf > 8 || wi < 0 || wi > 11) {
+        setStatusMsg({ ok: false, text: "Enter valid wingspan feet (4–8) and inches (0–11)." });
+        return;
+      }
+      nextWingspan = feetInchesToCmKeeping(wf, wi, r.wingspanCm);
     }
 
     let nextWeight: number | null = null;
@@ -257,10 +310,13 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
       }
     }
 
+    const nextRole = roleOverride.trim() === "" ? null : roleOverride.trim();
+
     startTransition(async () => {
-      const [pRes, aRes] = await Promise.all([
-        updatePlayerPhysicals(r.id, nextHeight, nextWeight),
+      const [pRes, aRes, rRes] = await Promise.all([
+        updatePlayerPhysicals(r.id, nextHeight, nextWeight, nextWingspan),
         updatePlayerAttributes(r.id, payload),
+        updatePlayerRole3v3(r.id, nextRole),
       ]);
       if (!pRes.ok) {
         setStatusMsg({ ok: false, text: pRes.error });
@@ -268,6 +324,10 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
       }
       if (!aRes.ok) {
         setStatusMsg({ ok: false, text: aRes.error });
+        return;
+      }
+      if (!rRes.ok) {
+        setStatusMsg({ ok: false, text: rRes.error });
         return;
       }
       setStatusMsg({ ok: true, text: `Saved ${r.name}.` });
@@ -278,14 +338,22 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
   function clearOverrides(r: AdminPlayerRow) {
     setStatusMsg(null);
     startTransition(async () => {
-      const res = await updatePlayerAttributes(r.id, null);
-      if (!res.ok) {
-        setStatusMsg({ ok: false, text: res.error });
+      const [aRes, rRes] = await Promise.all([
+        updatePlayerAttributes(r.id, null),
+        updatePlayerRole3v3(r.id, null),
+      ]);
+      if (!aRes.ok) {
+        setStatusMsg({ ok: false, text: aRes.error });
+        return;
+      }
+      if (!rRes.ok) {
+        setStatusMsg({ ok: false, text: rRes.error });
         return;
       }
       const blank = {} as Record<AttributeKey, string>;
       for (const k of ATTRIBUTE_KEYS) blank[k] = "";
       setDraftAttrs(blank);
+      setRoleOverride("");
       setStatusMsg({ ok: true, text: `Reset ${r.name} to stat-derived baseline.` });
       setEditingId(null);
     });
@@ -353,13 +421,32 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
       <div className="-mx-4 overflow-x-auto px-4">
         <table className="w-full border-collapse text-xs">
           <thead>
+            {tab === "scouting" && (
+              <tr className="border-b border-black/5 text-[10px] font-bold uppercase tracking-wider text-muted/80">
+                <th colSpan={8} className="px-2 pt-1.5 text-left font-semibold">
+                  Profile &amp; 3v3 Role
+                </th>
+                {PILLAR_GROUPS.map((pg) => (
+                  <th
+                    key={pg.label}
+                    colSpan={pg.count}
+                    className="border-l border-black/10 px-2 pt-1.5 text-center text-court-ink"
+                  >
+                    {pg.short}
+                  </th>
+                ))}
+                <th />
+              </tr>
+            )}
             <tr className="border-b border-black/10">
               <SortHeader col="name" label="Player" align="left" sortCol={sortCol} sortAsc={sortAsc} onSort={handleSort} />
               <SortHeader col="gp" label="GP" sortCol={sortCol} sortAsc={sortAsc} onSort={handleSort} />
               <SortHeader col="rating" label="RTG" title="Average game rating" sortCol={sortCol} sortAsc={sortAsc} onSort={handleSort} />
               {tab === "scouting" ? (
                 <>
-                  <SortHeader col="strength" label="STR" title="Blended team-balancer strength" sortCol={sortCol} sortAsc={sortAsc} onSort={handleSort} />
+                  <SortHeader col="strength" label="STR" title="Blended team-balancer strength (before same-day fatigue, which the team builder adds)" sortCol={sortCol} sortAsc={sortAsc} onSort={handleSort} />
+                  <SortHeader col="role" label="ROLE" title="3v3 pickup role (HDL / WNG / BIG / ANY)" sortCol={sortCol} sortAsc={sortAsc} onSort={handleSort} />
+                  <SortHeader col="versatility" label="VRS" title="Versatility metric (1–10): multi-role floor, pillar balance & switchability" sortCol={sortCol} sortAsc={sortAsc} onSort={handleSort} />
                   <SortHeader col="height" label="HT" sortCol={sortCol} sortAsc={sortAsc} onSort={handleSort} />
                   <SortHeader col="weight" label="WT" sortCol={sortCol} sortAsc={sortAsc} onSort={handleSort} />
                   {ATTRIBUTE_KEYS.map((k) => (
@@ -443,7 +530,36 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
                     >
                       {r.strength.toFixed(2)}
                     </td>
-                    <td className="tabular whitespace-nowrap px-2 py-2.5 text-right text-muted">
+                    <td className="whitespace-nowrap px-2 py-2.5 text-right">
+                      {hasRole(r) ? (
+                      <span
+                        title={`${ROLE_3V3_META[r.role3v3].label}${r.role3v3Override ? " (manual override)" : " (auto)"} — ${ROLE_3V3_META[r.role3v3].hint}`}
+                        className={`inline-block rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ring-1 ${ROLE_3V3_META[r.role3v3].badgeClass} ${
+                          r.role3v3Override ? "underline decoration-dotted" : ""
+                        }`}
+                      >
+                        {ROLE_3V3_META[r.role3v3].short}
+                      </span>
+                      ) : (
+                        <span title="Unrated: no games yet" className="text-muted">
+                          –
+                        </span>
+                      )}
+                    </td>
+                    <td
+                      title={!r.rated ? "Unrated: no games yet" : `Versatility ${r.versatility.toFixed(1)} · Fit: HDL ${r.roleScores.handler.toFixed(1)}, WNG ${r.roleScores.wing.toFixed(1)}, BIG ${r.roleScores.big.toFixed(1)}`}
+                      className={`tabular px-2 py-2.5 text-right ${r.rated ? attrTone(r.versatility) : "text-muted"}`}
+                    >
+                      {r.rated ? r.versatility.toFixed(1) : "–"}
+                    </td>
+                    <td
+                      className="tabular whitespace-nowrap px-2 py-2.5 text-right text-muted"
+                      title={
+                        r.wingspanCm && r.wingspanCm !== r.heightCm
+                          ? `Wingspan: ${formatHeightShort(r.wingspanCm)}`
+                          : "Wingspan = height"
+                      }
+                    >
                       {r.heightCm ? formatHeightShort(r.heightCm) : "—"}
                     </td>
                     <td className="tabular whitespace-nowrap px-2 py-2.5 text-right text-muted">
@@ -537,7 +653,7 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
             </button>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1">
               <label className="text-[11px] font-bold uppercase text-muted">
                 Height (ft / in)
@@ -566,6 +682,32 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
 
             <div className="space-y-1">
               <label className="text-[11px] font-bold uppercase text-muted">
+                Wingspan (optional)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={4}
+                  max={8}
+                  value={wsFeet}
+                  onChange={(e) => setWsFeet(e.target.value)}
+                  placeholder="same"
+                  className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-sm font-bold outline-none focus:border-court-ink"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={11}
+                  value={wsInches}
+                  onChange={(e) => setWsInches(e.target.value)}
+                  placeholder="in"
+                  className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-sm font-bold outline-none focus:border-court-ink"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold uppercase text-muted">
                 Weight (kg)
               </label>
               <input
@@ -579,31 +721,70 @@ export function PlayerStatsTable({ rows }: { rows: AdminPlayerRow[] }) {
                 className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-sm font-bold outline-none focus:border-court-ink"
               />
             </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold uppercase text-muted">
+                3v3 Role
+              </label>
+              <select
+                value={roleOverride}
+                onChange={(e) => setRoleOverride(e.target.value)}
+                className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-sm font-bold outline-none focus:border-court-ink"
+              >
+                <option value="">
+                  Auto ({editingPlayer.rated
+                    ? ROLE_3V3_META[editingPlayer.derivedRole3v3].label
+                    : "unrated"})
+                </option>
+                {ROLE_3V3_KEYS.map((rk) => (
+                  <option key={rk} value={rk}>
+                    {ROLE_3V3_META[rk].label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {ATTRIBUTE_KEYS.map((k) => (
-              <div key={k} className="space-y-1">
-                <div className="flex items-baseline justify-between gap-1">
-                  <label className="text-[11px] font-bold text-ink">
-                    {ATTRIBUTE_META[k].label}
-                  </label>
-                  <span className="tabular text-[10px] font-semibold text-muted">
-                    auto {editingPlayer.derived[k].toFixed(1)}
-                  </span>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {PILLAR_GROUPS.map((pg) => (
+              <div
+                key={pg.label}
+                className="space-y-2 rounded-xl bg-black/[0.03] p-3 ring-1 ring-black/5"
+              >
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-court-ink">
+                  {pg.label}
                 </div>
-                <input
-                  type="number"
-                  step="0.1"
-                  min={1}
-                  max={10}
-                  value={draftAttrs[k] ?? ""}
-                  onChange={(e) =>
-                    setDraftAttrs((prev) => ({ ...prev, [k]: e.target.value }))
-                  }
-                  placeholder={`Auto (${editingPlayer.derived[k].toFixed(1)})`}
-                  className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-sm font-bold outline-none focus:border-court-ink"
-                />
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {ATTRIBUTE_KEYS.filter(
+                    (k) => ATTRIBUTE_META[k].category === pg.label,
+                  ).map((k) => (
+                    <div key={k} className="space-y-1">
+                      <div className="flex items-baseline justify-between gap-1">
+                        <label className="text-[11px] font-bold text-ink">
+                          {ATTRIBUTE_META[k].label}
+                        </label>
+                        <span className="tabular text-[10px] font-semibold text-muted">
+                          auto {editingPlayer.derived[k].toFixed(1)}
+                        </span>
+                      </div>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={1}
+                        max={10}
+                        value={draftAttrs[k] ?? ""}
+                        onChange={(e) =>
+                          setDraftAttrs((prev) => ({
+                            ...prev,
+                            [k]: e.target.value,
+                          }))
+                        }
+                        placeholder={`Auto (${editingPlayer.derived[k].toFixed(1)})`}
+                        className="w-full rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-sm font-bold outline-none focus:border-court-ink"
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
           </div>

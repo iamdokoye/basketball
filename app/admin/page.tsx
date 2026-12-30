@@ -44,7 +44,7 @@ export default async function AdminPage({
 
   const career = careerTotals(games, players);
   const careerMap = new Map(career.map((c) => [c.playerId, c]));
-  const attrProfiles = computePlayerAttributeProfiles(players, games);
+  const attrProfiles = computePlayerAttributeProfiles(players, games, tz);
   const strengths = playerStrengths(career, attrProfiles);
   const adminPlayerRows: AdminPlayerRow[] = players.map((p) => {
     const c = careerMap.get(p.id);
@@ -62,6 +62,13 @@ export default async function AdminPage({
       strength: strengths.get(p.id) ?? 6.5,
       heightCm: p.heightCm ?? null,
       weightKg: p.weightKg ?? null,
+      wingspanCm: p.wingspanCm ?? null,
+      rated: prof.rated,
+      role3v3: prof.role3v3,
+      derivedRole3v3: prof.derivedRole3v3,
+      role3v3Override: prof.role3v3Override,
+      versatility: prof.versatility,
+      roleScores: prof.roleScores,
       derived: prof.derived,
       effective: prof.effective,
       overrides: prof.overrides,

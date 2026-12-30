@@ -2,7 +2,12 @@ import "server-only";
 import { cache } from "react";
 import { revalidateTag, unstable_cache, updateTag } from "next/cache";
 import { db, fetchAll } from "./supabase";
-import { parseStoredAttributes, type PlayerAttributeOverrides } from "./attributes";
+import {
+  parseRole3v3,
+  parseStoredAttributes,
+  type PlayerAttributeOverrides,
+  type Role3v3,
+} from "./attributes";
 import { gameContext, lengthScale, played, rateLine } from "./rating";
 import { isShotZone } from "./shotZones";
 import { inTimeOrder } from "./clock";
@@ -26,6 +31,8 @@ export type Player = {
   jersey?: string | null;
   heightCm?: number | null;
   weightKg?: number | null;
+  wingspanCm?: number | null;
+  role3v3?: Role3v3 | null;
   attributes?: PlayerAttributeOverrides | null;
 };
 
@@ -69,10 +76,13 @@ export const listPlayers = cache(async function listPlayers(): Promise<Player[]>
         jersey?: unknown;
         height_cm?: unknown;
         weight_kg?: unknown;
+        wingspan_cm?: unknown;
+        role_3v3?: unknown;
         attributes?: unknown;
       };
       const heightCm = Number(row.height_cm);
       const weightKg = Number(row.weight_kg);
+      const wingspanCm = Number(row.wingspan_cm);
       return {
         id: Number(p.id),
         name: String(p.name),
@@ -82,6 +92,8 @@ export const listPlayers = cache(async function listPlayers(): Promise<Player[]>
         jersey: row.jersey ? String(row.jersey) : null,
         heightCm: Number.isFinite(heightCm) && heightCm > 0 ? heightCm : null,
         weightKg: Number.isFinite(weightKg) && weightKg > 0 ? weightKg : null,
+        wingspanCm: Number.isFinite(wingspanCm) && wingspanCm > 0 ? wingspanCm : null,
+        role3v3: parseRole3v3(row.role_3v3),
         attributes: parseStoredAttributes(row.attributes),
       };
     })

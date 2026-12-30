@@ -1,6 +1,11 @@
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
-import { computePlayerAttributeProfiles } from "@/lib/attributes";
+import { getAccess } from "@/lib/access";
+import {
+  computePlayerAttributeProfiles,
+  computeTodayFatigue,
+} from "@/lib/attributes";
 import { playerStrengths } from "@/lib/balance";
+import { leagueTimeZone } from "@/lib/format";
 import { pairStats } from "@/lib/chemistry";
 import { TeamBuilder } from "./TeamBuilder";
 
@@ -12,10 +17,18 @@ export const metadata = {
 };
 
 export default async function BuilderPage() {
-  const [players, games] = await Promise.all([listPlayers(), listGames()]);
+  const [players, games, access] = await Promise.all([
+    listPlayers(),
+    listGames(),
+    getAccess(),
+  ]);
   const career = careerTotals(games, players);
-  const attributeProfiles = computePlayerAttributeProfiles(players, games);
-  const strengths = Object.fromEntries(playerStrengths(career, attributeProfiles));
+  const tz = leagueTimeZone();
+  const attributeProfiles = computePlayerAttributeProfiles(players, games, tz);
+  const todayFatigue = computeTodayFatigue(players, games, attributeProfiles, access.now, tz);
+  const strengths = Object.fromEntries(
+    playerStrengths(career, attributeProfiles, todayFatigue),
+  );
   const pillars = Object.fromEntries(
     [...attributeProfiles.entries()].map(([id, prof]) => [id, prof.pillars]),
   );

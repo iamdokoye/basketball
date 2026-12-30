@@ -2,7 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getAccess } from "@/lib/access";
-import { formatHeightShort } from "@/lib/attributes";
+import {
+  ROLE_3V3_META,
+  computePlayerAttributeProfiles,
+  formatHeightShort,
+} from "@/lib/attributes";
 import { readMe } from "@/lib/identity";
 import { gameContext, rateLine } from "@/lib/rating";
 import { pairStats, relationsFor, type Mate } from "@/lib/chemistry";
@@ -34,6 +38,7 @@ import { computePlayerShotProfile, zoneRecordsFromGames } from "@/lib/shotZones"
 import { ShotHeatmap } from "@/app/components/ShotHeatmap";
 import { generateScoutingReport } from "@/lib/scouting";
 import { PlayerScoutingReport } from "@/app/components/PlayerScoutingReport";
+import { ScoutingProfileCard } from "@/app/components/ScoutingProfileCard";
 import { buildPlayerGameInsights } from "@/lib/playerHistory";
 import { PlayerGameHistory } from "@/app/components/PlayerGameHistory";
 
@@ -214,6 +219,11 @@ export default async function PlayerPage({
     games,
     clutch,
   });
+  const attributeProfile = computePlayerAttributeProfiles(
+    players,
+    games,
+    leagueTimeZone(),
+  ).get(playerId)!;
   const historySummary = buildPlayerGameInsights(playerId, games, players);
 
   return (
@@ -245,6 +255,9 @@ export default async function PlayerPage({
             {c.gp > 0 && <> · {fmtMinutes(c.sec / c.gp)} min/g</>}
             {player.heightCm && <> · {formatHeightShort(player.heightCm)}</>}
             {player.weightKg && <> · {Number(player.weightKg.toFixed(1))} kg</>}
+            {(attributeProfile.rated || attributeProfile.role3v3Override) && (
+              <> · {ROLE_3V3_META[attributeProfile.role3v3].label}</>
+            )}
           </p>
           {player.nicknames.length > 0 && (
             <p className="truncate text-sm font-semibold text-court-ink">
@@ -298,6 +311,7 @@ export default async function PlayerPage({
                 playerId={player.id}
                 currentHeightCm={player.heightCm}
                 currentWeightKg={player.weightKg}
+                currentWingspanCm={player.wingspanCm}
                 compact
               />
             </div>
@@ -502,6 +516,8 @@ export default async function PlayerPage({
       />
 
       <PlayerScoutingReport report={scoutingReport} />
+
+      <ScoutingProfileCard profile={attributeProfile} />
               </>
             ),
           },

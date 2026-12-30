@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAccess } from "@/lib/access";
-import { computePlayerAttributeProfiles } from "@/lib/attributes";
+import {
+  computePlayerAttributeProfiles,
+  computeTodayFatigue,
+} from "@/lib/attributes";
 import { playerStrengths } from "@/lib/balance";
+import { leagueTimeZone } from "@/lib/format";
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
 import { isPlayable, teamById } from "@/lib/tournaments";
 import { getTournament } from "@/lib/tournamentStore";
@@ -78,9 +82,11 @@ export default async function NewGamePage({
 
   const [allPlayers, games] = await Promise.all([listPlayers(), listGames()]);
   const players = allPlayers.filter((p) => !p.archived);
-  const attributeProfiles = computePlayerAttributeProfiles(allPlayers, games);
+  const tz = leagueTimeZone();
+  const attributeProfiles = computePlayerAttributeProfiles(allPlayers, games, tz);
+  const todayFatigue = computeTodayFatigue(allPlayers, games, attributeProfiles, access.now, tz);
   const strengths = Object.fromEntries(
-    playerStrengths(careerTotals(games, allPlayers), attributeProfiles),
+    playerStrengths(careerTotals(games, allPlayers), attributeProfiles, todayFatigue),
   );
   const pillars = Object.fromEntries(
     [...attributeProfiles.entries()].map(([id, prof]) => [id, prof.pillars]),
