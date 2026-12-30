@@ -6,6 +6,8 @@ export type Chip = {
   key: string;
   label: string;
   tone?: "good" | "bad" | "neutral";
+  /** Set on a chip that stays up after it is tapped (true = picked). */
+  selected?: boolean;
   onPick: () => void;
 };
 export type ChipGroup = { heading?: string; chips: Chip[] };
@@ -76,8 +78,9 @@ export function FollowUp({
                 <button
                   key={c.key}
                   type="button"
+                  aria-pressed={c.selected}
                   onClick={c.onPick}
-                  className={`min-h-10 rounded-full px-3 text-sm font-semibold transition-transform active:scale-95 ${TONE[c.tone ?? "neutral"]}`}
+                  className={`min-h-10 rounded-full px-3 text-sm font-semibold transition-transform active:scale-95 ${c.selected ? "bg-ink text-paper" : TONE[c.tone ?? "neutral"]}`}
                 >
                   {c.label}
                 </button>

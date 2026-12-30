@@ -520,6 +520,28 @@ export function computePlayerAttributeProfiles(
     zoneByPlayer.set(zr.playerId, z);
   }
 
+  // Tagging a spot is optional and gets skipped more on misses than on makes, which would make a
+  // player look too accurate. Weigh tagged misses up to match, and ignore the tags altogether
+  // while misses are tagged less than half as often as makes.
+  const fairZones = (
+    z: { paintM: number; paintA: number; midM: number; midA: number } | undefined,
+    a: Acc,
+  ) => {
+    if (!z) return undefined;
+    const makes = z.paintM + z.midM;
+    const misses = z.paintA + z.midA - makes;
+    const makeRate = a.fg2m > 0 ? makes / a.fg2m : 0;
+    const missRate = a.fg2a > a.fg2m ? misses / (a.fg2a - a.fg2m) : 1;
+    if (missRate <= 0 || missRate < makeRate / 2) return undefined;
+    const w = makeRate > 0 ? makeRate / missRate : 1;
+    return {
+      paintM: z.paintM,
+      paintA: z.paintM + (z.paintA - z.paintM) * w,
+      midM: z.midM,
+      midA: z.midM + (z.midA - z.midM) * w,
+    };
+  };
+
   const dayAppearanceCount = new Map<string, number>();
   const orderedFinal = [...games]
     .filter((g) => g.status === "final")
@@ -724,7 +746,7 @@ export function computePlayerAttributeProfiles(
       const non3ShooterPenalty =
         a.fg3a <= 2 && a.gp >= 5 ? -Math.min(0.8, (a.gp - 3) * 0.08) : 0;
 
-      const z = zoneByPlayer.get(p.id);
+      const z = fairZones(zoneByPlayer.get(p.id), a);
       const touchMid =
         BASELINE +
         (s3Pct - lg.fg3Pct) * 11 +

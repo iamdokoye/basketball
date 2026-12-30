@@ -42,6 +42,7 @@ import { LiveMomentumMeter } from "@/app/components/LiveMomentumMeter";
 import { LiveWinProbability } from "@/app/components/LiveWinProbability";
 import { MiniCourtShotPad } from "@/app/components/MiniCourtShotPad";
 import { ShotZoneModal } from "@/app/components/ShotZoneModal";
+import { COURT_ZONE_SHAPES } from "@/lib/shotZones";
 import {
   playBuzzer,
   playCheer,
@@ -73,6 +74,8 @@ type Option = {
   label: string;
   hint?: string;
   tone?: "good" | "bad" | "neutral" | "sub";
+  /** Set on a choice that stays on screen after it is tapped (true = picked). */
+  selected?: boolean;
   onPick: () => void;
 };
 type Section = {
@@ -80,6 +83,8 @@ type Section = {
   /** Shown instead of the options when none can be picked (e.g. a team out of timeouts). */
   note?: string;
   cols: 1 | 2 | 3;
+  /** Shorter buttons, for an optional detail that shouldn't push the main choice down. */
+  compact?: boolean;
   options: Option[];
 };
 type Sheet = {
@@ -660,10 +665,29 @@ export default function Scorekeeper({
 
   // ---- Flows ---------------------------------------------------------------
 
-  function reboundStep(shooter: RosterEntry, miss: Ev[]) {
+  /**
+   * One screen for a miss: where it was taken from (optional) above who got the rebound. Tapping a
+   * spot only marks it; the rebound tap saves everything, so skipping the spot costs nothing.
+   */
+  function reboundStep(shooter: RosterEntry, shot: Ev[], zone?: ShotZoneId) {
+    const pts = shot.some((e) => e.type === "MISS3") ? 3 : 2;
+    const miss: Ev[] = zone
+      ? [...shot, { playerId: shooter.id, type: "ZONE", zone }]
+      : shot;
     setSheet({
-      title: "Who got the rebound?",
+      title: `${shortName(shooter.name)} missed a ${pts}`,
+      subtitle: "Tap the spot if you saw it, then the rebound",
       sections: [
+        {
+          heading: "Shot from (optional)",
+          cols: 3,
+          compact: true,
+          options: COURT_ZONE_SHAPES.filter((z) => z.pts === pts).map((z) => ({
+            label: z.shortLabel,
+            selected: z.id === zone,
+            onPick: () => reboundStep(shooter, shot, z.id === zone ? undefined : z.id),
+          })),
+        },
         {
           heading: "Offensive rebound",
           cols: 3,
@@ -1093,12 +1117,16 @@ export default function Scorekeeper({
     const g = groups[groups.length - 1];
     if (!follow || !g || g.grp !== follow.grp) return setFollow(null);
     navigator.vibrate?.(12);
-    const base: Ev[] = g.events.map((e) => ({
-      playerId: e.playerId,
-      type: e.type,
-      ...(e.team ? { team: e.team } : {}),
-      ...(e.zone ? { zone: e.zone } : {}),
-    }));
+    // A shot has one location, so a new one replaces the old.
+    const newZone = extra.some((e) => e.type === "ZONE");
+    const base: Ev[] = g.events
+      .filter((e) => !(newZone && e.type === "ZONE"))
+      .map((e) => ({
+        playerId: e.playerId,
+        type: e.type,
+        ...(e.team ? { team: e.team } : {}),
+        ...(e.zone ? { zone: e.zone } : {}),
+      }));
     sync.remove(g.grp);
     const grp = sync.add([...base, ...extra], g.events[0].at);
     setFollow(next ? next(grp) : null);
@@ -1169,10 +1197,29 @@ export default function Scorekeeper({
         };
         break;
       }
-      case "rebound":
+      case "rebound": {
+        const missPts = last?.events.some((e) => e.type === "MISS3") ? 3 : 2;
+        const zoneNow = last?.events.find((e) => e.type === "ZONE")?.zone;
         out = {
-          title: `${who} missed · rebound?`,
+          title: `${who} missed · spot, then rebound`,
           groups: [
+            {
+              // Optional: tapping a spot keeps the rebound choices up, right below.
+              heading: "At",
+              chips: COURT_ZONE_SHAPES.filter((z) => z.pts === missPts).map((z) => ({
+                key: `zone-${z.id}`,
+                label: z.shortLabel,
+                selected: z.id === zoneNow,
+                onPick: () => {
+                  if (z.id === zoneNow) return;
+                  attach([{ playerId: p.id, type: "ZONE", zone: z.id }], (grp) => ({
+                    grp,
+                    kind: "rebound",
+                    playerId: p.id,
+                  }));
+                },
+              })),
+            },
             { heading: "Off", chips: chipsFor(active(p.team), "OREB") },
             { heading: "Def", chips: chipsFor(opponents(p), "DREB") },
             {
@@ -1188,6 +1235,7 @@ export default function Scorekeeper({
           ],
         };
         break;
+      }
       case "stealFrom":
         out = {
           title: `${who} steal · whose ball?`,
@@ -2619,8 +2667,11 @@ export default function Scorekeeper({
                   {s.options.map((o) => (
                     <button
                       key={o.label}
+                      aria-pressed={o.selected}
                       onClick={o.onPick}
-                      className={`min-h-14 rounded-xl px-3 py-3 text-base font-semibold transition-transform active:scale-[0.98] ${TONES[o.tone ?? "neutral"]}`}
+                      className={`rounded-xl px-3 font-semibold transition-transform active:scale-[0.98] ${
+                        s.compact ? "min-h-11 py-2 text-sm" : "min-h-14 py-3 text-base"
+                      } ${o.selected ? "bg-ink text-paper" : TONES[o.tone ?? "neutral"]}`}
                     >
                       {o.label}
                       {o.hint && (
