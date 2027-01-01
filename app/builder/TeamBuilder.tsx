@@ -284,6 +284,38 @@ export function TeamBuilder({
       {/* TAB 1: AUTO-BALANCE ENGINE */}
       {tab === "balance" && (
         <section className="space-y-4">
+          <details className="glass-1 rounded-2xl px-4 py-3 text-xs text-muted">
+            <summary className="cursor-pointer font-bold text-ink">
+              What do STR, PER, roles and syn mean?
+            </summary>
+            <dl className="mt-2.5 grid gap-2 sm:grid-cols-2">
+              <div>
+                <dt className="font-bold text-ink">PER (Rating)</dt>
+                <dd>Weighted career average of a player&apos;s 3.0–10.0 per-game box-score ratings.</dd>
+              </div>
+              <div>
+                <dt className="font-bold text-ink">STR (Strength)</dt>
+                <dd>Blended score used to balance teams today: smoothed PER, win rate, scouting/physicals, and same-day fatigue.</dd>
+              </div>
+              <div>
+                <dt className="font-bold text-ink">Anchor</dt>
+                <dd>Highest-STR player on a balanced squad (sorted first).</dd>
+              </div>
+              <div>
+                <dt className="font-bold text-ink">syn (Synergy)</dt>
+                <dd>Average win rate when each pair of teammates on a squad has played together (50% = no history yet).</dd>
+              </div>
+              <div>
+                <dt className="font-bold text-ink">HDL / WNG / BIG / ANY</dt>
+                <dd>3v3 role: Ball Handler (HDL), Wing / 3&amp;D (WNG), Big / Anchor (BIG), or Versatile (ANY).</dd>
+              </div>
+              <div>
+                <dt className="font-bold text-ink">Avg height / weight</dt>
+                <dd>Mean physical measurements across players on the squad with those stats set.</dd>
+              </div>
+            </dl>
+          </details>
+
           <div className="glass-1 flex flex-col gap-3 rounded-3xl p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="label">Configuration</div>
@@ -441,11 +473,19 @@ export function TeamBuilder({
                           <div>
                             <h3 className="text-base font-extrabold">{team.name}</h3>
                             <div className="text-[11px] font-semibold text-muted">
-                              Avg STR {team.avgStrength.toFixed(1)} · Avg PER{" "}
-                              {avgPer.toFixed(1)}
-                              {team.synergyScore > 0
-                                ? ` · ${Math.round(team.synergyScore)}% syn`
-                                : ""}
+                              <span title="Blended team-balancing score (smoothed PER, win rate, scouting, and same-day fatigue)">
+                                Avg STR {team.avgStrength.toFixed(1)}
+                              </span>{" "}
+                              ·{" "}
+                              <span title="Average career per-game rating (3.0–10.0)">
+                                Avg PER {avgPer.toFixed(1)}
+                              </span>
+                              {team.synergyScore > 0 && (
+                                <span title="Average win rate of teammate pairs together">
+                                  {" "}
+                                  · {Math.round(team.synergyScore)}% syn
+                                </span>
+                              )}
                             </div>
                             {physicalParts.length > 0 && (
                               <div className="mt-0.5 text-[10px] font-semibold text-muted/80">

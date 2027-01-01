@@ -23,8 +23,24 @@ export default async function GuidePage() {
 
   const terms = [
     {
-      term: "Rating",
-      text: `A score out of 10 for each game. Everyone starts at ${RATING.base}, then good plays push it up and misses, turnovers and fouls bring it down. Your overall rating is the average, with games you played more of counting more.`,
+      term: "PER (Rating)",
+      text: `A score out of 10 for each game (labeled PER in Team Builder — not NBA PER). Everyone starts at ${RATING.base}, then good plays push it up and misses, turnovers and fouls bring it down. Your overall rating is the average, with games you played more of counting more.`,
+    },
+    {
+      term: "STR (Strength)",
+      text: "The blended score Team Builder uses to balance squads today. Starts from PER, smooths small sample sizes toward league average, and mixes in win rate, scouting/physical attributes, and same-day fatigue.",
+    },
+    {
+      term: "Roles (HDL, WNG, BIG, ANY)",
+      text: "Each player's 3v3 fit: Ball Handler (HDL), Wing / 3&D (WNG), Big / Anchor (BIG), or Versatile (ANY). Balancing spreads roles, height, and weight across teams.",
+    },
+    {
+      term: "Synergy (syn)",
+      text: "Average win rate when each pair of teammates on a squad has played together (defaults to 50% when a pair has no history).",
+    },
+    {
+      term: "Anchor",
+      text: "The highest-STR player on a balanced squad, listed first.",
     },
     {
       term: "Ranked",
