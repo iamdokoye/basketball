@@ -7,7 +7,9 @@ import { InjuredBadge } from "@/app/components/InjuredBadge";
 import {
   balanceTeams,
   fairness,
+  pairKey,
   randomizeTeams,
+  recordTeammatePairs,
   type RandomMatchupFlavor,
 } from "@/lib/balance";
 import type { BalancePillars } from "@/lib/attributes";
@@ -73,6 +75,7 @@ export default function NewGameForm({
   players,
   strengths,
   pillars,
+  initialTeammateRepeats = {},
   initialA = [],
   initialB = [],
   isAdmin,
@@ -83,6 +86,8 @@ export default function NewGameForm({
   strengths: Record<number, number>;
   /** Player id -> tactical balance pillars (shooting, size/rim, creation). */
   pillars?: Record<number, BalancePillars>;
+  /** Recent teammate repeat counts from finished games so re-balances rotate partners. */
+  initialTeammateRepeats?: Record<string, number>;
   initialA?: number[];
   initialB?: number[];
   isAdmin?: boolean;
@@ -118,6 +123,9 @@ export default function NewGameForm({
       };
 
   const [arrangement, setArrangement] = useState<Arrangement | null>(null);
+  const [seenPairs, setSeenPairs] = useState<Record<string, number>>(() => ({
+    ...initialTeammateRepeats,
+  }));
   const [isRolling, setIsRolling] = useState(false);
   const rollCountRef = useRef(0);
 
@@ -139,6 +147,8 @@ export default function NewGameForm({
       pillars
         ? (id) => pillars[id] ?? { shooting: 5, sizeRim: 5, creation: 5 }
         : undefined,
+      undefined,
+      (id1, id2) => seenPairs[pairKey(id1, id2)] ?? 0,
     );
     if (!split) return;
     const next: Record<number, Assign | undefined> = {};
@@ -146,6 +156,7 @@ export default function NewGameForm({
     for (const id of split.A) next[id] = { team: "A", seq: ++seq.current };
     for (const id of split.B) next[id] = { team: "B", seq: ++seq.current };
     setAssign(next);
+    setSeenPairs((prev) => recordTeammatePairs(prev, [split.A, split.B]));
     setArrangement({ mode: "balanced", gap: split.gap });
   }
 

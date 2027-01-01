@@ -5,7 +5,7 @@ import {
   computePlayerAttributeProfiles,
   computeTodayFatigue,
 } from "@/lib/attributes";
-import { playerStrengths } from "@/lib/balance";
+import { playerStrengths, recentTeammateCounts } from "@/lib/balance";
 import { leagueTimeZone } from "@/lib/format";
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
 import { isPlayable, teamById } from "@/lib/tournaments";
@@ -91,6 +91,7 @@ export default async function NewGamePage({
   const pillars = Object.fromEntries(
     [...attributeProfiles.entries()].map(([id, prof]) => [id, prof.pillars]),
   );
+  const teammateRepeats = recentTeammateCounts(games, access.now, tz);
 
   if (players.length < 2) {
     return (
@@ -123,6 +124,7 @@ export default async function NewGamePage({
         players={players.map((p) => ({ id: p.id, name: p.name, injured: p.injured }))}
         strengths={strengths}
         pillars={pillars}
+        initialTeammateRepeats={teammateRepeats}
         initialA={initialA}
         initialB={initialB}
         isAdmin={access.isAdmin}

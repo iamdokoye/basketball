@@ -1,6 +1,6 @@
-import type { BalancePillars, PlayerAttributeProfile } from "./attributes";
-import type { CareerLine } from "./queries";
-import { RATING, averageRating } from "./rating";
+import { sessionDayKey, type BalancePillars, type PlayerAttributeProfile, type Role3v3 } from "./attributes";
+import type { CareerLine, Game } from "./queries";
+import { RATING, averageRating, played } from "./rating";
 
 // Fair-teams suggestion. Each player gets a blended "strength" number (combining game history
 // with physical/skill attributes), plus multi-axis pillars (shooting, size/rim, creation/quickness),
@@ -93,43 +93,367 @@ function combos(n: number, k: number, visit: (picked: number[]) => void) {
   rec(0);
 }
 
-function pillarSpread(
-  teams: number[][],
-  pillars?: (id: number) => BalancePillars,
-): number {
-  if (!pillars) return 0;
-  const keys = ["shooting", "sizeRim", "creation"] as const;
-  let total = 0;
-  for (const k of keys) {
-    const avgs = teams.map((t) =>
-      t.length > 0 ? t.reduce((acc, id) => acc + pillars(id)[k], 0) / t.length : 0,
-    );
-    total += Math.max(...avgs) - Math.min(...avgs);
-  }
-  let rolePenalty = 0;
-  const roles = ["handler", "wing", "big"] as const;
-  const hasAnyRole = teams.some((t) => t.some((id) => pillars(id).role3v3));
-  if (hasAnyRole) {
-    for (const r of roles) {
-      const counts = teams.map((t) =>
-        t.reduce((acc, id) => {
-          const role = pillars(id).role3v3;
-          if (role === r) return acc + 1;
-          if (role === "versatile") return acc + 0.35;
-          return acc;
-        }, 0),
-      );
-      rolePenalty += Math.max(...counts) - Math.min(...counts);
-    }
-    rolePenalty /= roles.length;
-  }
-  return total / keys.length + 0.35 * rolePenalty;
+/** Canonical order-independent key for a pair of players. */
+export function pairKey(id1: number, id2: number): string {
+  return id1 < id2 ? `${id1}-${id2}` : `${id2}-${id1}`;
 }
 
 /**
- * Splits `ids` into two teams as even in size as possible and as even in strength (and skill
- * pillars when provided) as possible. Among splits within `tolerance` of the best, one is picked
- * at random, so calling it again ("Shuffle") gives a different but still fair result.
+ * Counts recent teammate pairings from finished games so fair-team balancing can rotate
+ * who plays together. Same-day games add 1.0 per game together; the 10 most recent prior
+ * games add a gentle recency-decayed weight (up to 0.35).
+ */
+export function recentTeammateCounts(
+  games: Game[],
+  nowMs: number,
+  timeZone = "UTC",
+): Record<string, number> {
+  const today = sessionDayKey(nowMs, timeZone);
+  const finals = games
+    .filter((g) => g.status === "final")
+    .sort((a, b) => b.startMs - a.startMs);
+
+  const counts: Record<string, number> = {};
+  let priorIdx = 0;
+
+  for (const g of finals) {
+    const isToday = sessionDayKey(g.startMs, timeZone) === today;
+    let weight: number;
+    if (isToday) {
+      weight = 1.0;
+    } else if (priorIdx < 10) {
+      weight = 0.35 * (1 - priorIdx / 10);
+      priorIdx++;
+    } else {
+      break;
+    }
+
+    const byTeam = new Map<string, number[]>();
+    for (const l of g.lines) {
+      if (!played(l)) continue;
+      let list = byTeam.get(l.team);
+      if (!list) {
+        list = [];
+        byTeam.set(l.team, list);
+      }
+      list.push(l.playerId);
+    }
+
+    for (const teamIds of byTeam.values()) {
+      for (let i = 0; i < teamIds.length; i++) {
+        for (let j = i + 1; j < teamIds.length; j++) {
+          const k = pairKey(teamIds[i], teamIds[j]);
+          counts[k] = (counts[k] ?? 0) + weight;
+        }
+      }
+    }
+  }
+
+  return counts;
+}
+
+/**
+ * Returns a new repeat-count map with every teammate pair in `teams` incremented by `weight`.
+ * Used by interactive team builders so repeated "Re-Balance" clicks avoid repeating teammates.
+ */
+export function recordTeammatePairs(
+  prev: Record<string, number>,
+  teams: number[][],
+  weight = 1,
+): Record<string, number> {
+  const next = { ...prev };
+  for (const t of teams) {
+    for (let i = 0; i < t.length; i++) {
+      for (let j = i + 1; j < t.length; j++) {
+        const k = pairKey(t[i], t[j]);
+        next[k] = (next[k] ?? 0) + weight;
+      }
+    }
+  }
+  return next;
+}
+
+/** Weights controlling how strongly each balance dimension affects split cost. */
+const BALANCE_WEIGHTS = {
+  /** Primary team-average strength gap. */
+  strength: 1.0,
+  /** Slot-by-slot strength spread (prevents stacking stars vs flat rosters). */
+  slotStack: 0.08,
+  /** Physical average height gap (normalized by 10 cm). */
+  height: 0.25,
+  /** Physical average weight gap (normalized by 12 kg). */
+  weight: 0.18,
+  /** Total count spread across HDL, WNG, BIG (2v0 stack = 2 -> +0.28 cost). */
+  role: 0.14,
+  /** Average gap across shooting, sizeRim, and creation pillars. */
+  skillPillar: 0.08,
+  /** Team average pair-synergy gap (0..100 scale, so 50% gap = +0.075). */
+  synergy: 0.0015,
+  /** Average teammate repeat score (rotates teammates while preserving fairness). */
+  repeat: 0.22,
+} as const;
+
+const HEIGHT_SCALE_CM = 10;
+const WEIGHT_SCALE_KG = 12;
+const CORE_ROLES = ["handler", "wing", "big"] as const;
+
+function spread(values: number[]): number {
+  if (values.length < 2) return 0;
+  return Math.max(...values) - Math.min(...values);
+}
+
+function teamAvgSynergy(
+  playerList: number[],
+  pairSynergy?: (id1: number, id2: number) => number,
+): number {
+  if (!pairSynergy || playerList.length < 2) return 0;
+  let pairsCount = 0;
+  let totalSyn = 0;
+  for (let i = 0; i < playerList.length; i++) {
+    for (let j = i + 1; j < playerList.length; j++) {
+      totalSyn += pairSynergy(playerList[i], playerList[j]);
+      pairsCount++;
+    }
+  }
+  return pairsCount > 0 ? totalSyn / pairsCount : 0;
+}
+
+function teamPhysicalStats(
+  playerIds: number[],
+  pillars?: (id: number) => BalancePillars,
+): {
+  avgHeightCm: number | null;
+  avgWeightKg: number | null;
+  roleCounts: Record<Role3v3, number>;
+} {
+  const roleCounts: Record<Role3v3, number> = {
+    handler: 0,
+    wing: 0,
+    big: 0,
+    versatile: 0,
+  };
+  if (!pillars) {
+    return { avgHeightCm: null, avgWeightKg: null, roleCounts };
+  }
+  let hSum = 0;
+  let hCount = 0;
+  let wSum = 0;
+  let wCount = 0;
+  for (const id of playerIds) {
+    const p = pillars(id);
+    if (p.heightCm != null && Number.isFinite(p.heightCm) && p.heightCm > 0) {
+      hSum += p.heightCm;
+      hCount++;
+    }
+    if (p.weightKg != null && Number.isFinite(p.weightKg) && p.weightKg > 0) {
+      wSum += p.weightKg;
+      wCount++;
+    }
+    if (p.role3v3) roleCounts[p.role3v3]++;
+  }
+  return {
+    avgHeightCm: hCount > 0 ? hSum / hCount : null,
+    avgWeightKg: wCount > 0 ? wSum / wCount : null,
+    roleCounts,
+  };
+}
+
+/**
+ * Computes total imbalance cost across strength, star-stacking, height, weight,
+ * 3v3 roles (HDL/WNG/BIG), skill pillars, optional pair synergy, and optional
+ * teammate repeat penalties (to rotate who plays together). Lower is fairer/fresher.
+ */
+function splitCost(
+  teams: number[][],
+  strength: (id: number) => number,
+  pillars?: (id: number) => BalancePillars,
+  pairSynergy?: (id1: number, id2: number) => number,
+  teammateRepeats?: (id1: number, id2: number) => number,
+): { cost: number; strengthGap: number } {
+  const teamAvgs = teams.map((t) =>
+    t.length > 0 ? t.reduce((acc, id) => acc + strength(id), 0) / t.length : 0,
+  );
+  const strengthGap = spread(teamAvgs);
+
+  // Slot-by-slot strength spread (prevents stacking #1 + #2 against a flat team).
+  const minLen = Math.min(...teams.map((t) => t.length));
+  let slotStackGap = 0;
+  if (minLen > 0) {
+    const sortedStrengths = teams.map((t) => t.map(strength).sort((a, b) => b - a));
+    for (let s = 0; s < minLen; s++) {
+      slotStackGap += spread(sortedStrengths.map((arr) => arr[s]));
+    }
+    slotStackGap /= minLen;
+  }
+
+  let heightGap = 0;
+  let weightGap = 0;
+  let roleSpread = 0;
+  let skillGap = 0;
+
+  if (pillars) {
+    const allIds = teams.flat();
+
+    // Impute missing height/weight with the pool mean so unset profiles don't distort balance.
+    const validHeights: number[] = [];
+    const validWeights: number[] = [];
+    for (const id of allIds) {
+      const p = pillars(id);
+      if (p.heightCm != null && Number.isFinite(p.heightCm) && p.heightCm > 0) {
+        validHeights.push(p.heightCm);
+      }
+      if (p.weightKg != null && Number.isFinite(p.weightKg) && p.weightKg > 0) {
+        validWeights.push(p.weightKg);
+      }
+    }
+
+    if (validHeights.length >= 2) {
+      const meanH = validHeights.reduce((a, b) => a + b, 0) / validHeights.length;
+      const hAvgs = teams.map((t) =>
+        t.length > 0
+          ? t.reduce((acc, id) => {
+              const h = pillars(id).heightCm;
+              return acc + (h != null && Number.isFinite(h) && h > 0 ? h : meanH);
+            }, 0) / t.length
+          : meanH,
+      );
+      heightGap = spread(hAvgs) / HEIGHT_SCALE_CM;
+    }
+
+    if (validWeights.length >= 2) {
+      const meanW = validWeights.reduce((a, b) => a + b, 0) / validWeights.length;
+      const wAvgs = teams.map((t) =>
+        t.length > 0
+          ? t.reduce((acc, id) => {
+              const w = pillars(id).weightKg;
+              return acc + (w != null && Number.isFinite(w) && w > 0 ? w : meanW);
+            }, 0) / t.length
+          : meanW,
+      );
+      weightGap = spread(wAvgs) / WEIGHT_SCALE_KG;
+    }
+
+    const keys = ["shooting", "sizeRim", "creation"] as const;
+    for (const k of keys) {
+      const avgs = teams.map((t) =>
+        t.length > 0 ? t.reduce((acc, id) => acc + pillars(id)[k], 0) / t.length : 0,
+      );
+      skillGap += spread(avgs);
+    }
+    skillGap /= keys.length;
+
+    const hasAnyRole = allIds.some((id) => pillars(id).role3v3);
+    if (hasAnyRole) {
+      for (const r of CORE_ROLES) {
+        const counts = teams.map((t) =>
+          t.reduce((acc, id) => {
+            const role = pillars(id).role3v3;
+            if (role === r) return acc + 1;
+            if (role === "versatile") return acc + 0.35;
+            return acc;
+          }, 0),
+        );
+        roleSpread += spread(counts);
+      }
+    }
+  }
+
+  const synergyGap = pairSynergy
+    ? spread(teams.map((t) => teamAvgSynergy(t, pairSynergy)))
+    : 0;
+
+  let repeatAvg = 0;
+  if (teammateRepeats) {
+    let repeatSum = 0;
+    let repeatPairs = 0;
+    for (const t of teams) {
+      for (let i = 0; i < t.length; i++) {
+        for (let j = i + 1; j < t.length; j++) {
+          repeatSum += Math.max(0, teammateRepeats(t[i], t[j]));
+          repeatPairs++;
+        }
+      }
+    }
+    repeatAvg = repeatPairs > 0 ? repeatSum / repeatPairs : 0;
+  }
+
+  const cost =
+    BALANCE_WEIGHTS.strength * strengthGap +
+    BALANCE_WEIGHTS.slotStack * slotStackGap +
+    BALANCE_WEIGHTS.height * heightGap +
+    BALANCE_WEIGHTS.weight * weightGap +
+    BALANCE_WEIGHTS.role * roleSpread +
+    BALANCE_WEIGHTS.skillPillar * skillGap +
+    BALANCE_WEIGHTS.synergy * synergyGap +
+    BALANCE_WEIGHTS.repeat * repeatAvg;
+
+  return { cost, strengthGap };
+}
+
+/**
+ * Deterministic steepest-descent pairwise swap polish: repeatedly applies the single
+ * cross-team swap that most reduces `splitCost` until reaching a local minimum.
+ */
+function polishTeamsBySwaps(
+  teams: number[][],
+  strength: (id: number) => number,
+  pillars?: (id: number) => BalancePillars,
+  pairSynergy?: (id1: number, id2: number) => number,
+  teammateRepeats?: (id1: number, id2: number) => number,
+  maxPasses = 25,
+): number {
+  let currentCost = splitCost(teams, strength, pillars, pairSynergy, teammateRepeats).cost;
+  const k = teams.length;
+
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let bestDelta = -1e-9;
+    let bestSwap: [number, number, number, number] | null = null;
+
+    for (let t1 = 0; t1 < k; t1++) {
+      for (let t2 = t1 + 1; t2 < k; t2++) {
+        for (let i = 0; i < teams[t1].length; i++) {
+          for (let j = 0; j < teams[t2].length; j++) {
+            const tmp = teams[t1][i];
+            teams[t1][i] = teams[t2][j];
+            teams[t2][j] = tmp;
+
+            const candidateCost = splitCost(
+              teams,
+              strength,
+              pillars,
+              pairSynergy,
+              teammateRepeats,
+            ).cost;
+            const delta = candidateCost - currentCost;
+            if (delta < bestDelta) {
+              bestDelta = delta;
+              bestSwap = [t1, i, t2, j];
+            }
+
+            // Revert
+            teams[t2][j] = teams[t1][i];
+            teams[t1][i] = tmp;
+          }
+        }
+      }
+    }
+
+    if (!bestSwap) break;
+    const [t1, i, t2, j] = bestSwap;
+    const tmp = teams[t1][i];
+    teams[t1][i] = teams[t2][j];
+    teams[t2][j] = tmp;
+    currentCost += bestDelta;
+  }
+
+  return currentCost;
+}
+
+/**
+ * Splits `ids` into two teams as even in size as possible and as even in strength, height,
+ * weight, 3v3 role (HDL/WNG/BIG), skill pillars, optional pair synergy, and teammate variety
+ * as possible. Among splits within `tolerance` of the best, one is picked at random, so calling
+ * it again ("Shuffle") gives a different but still fair result.
  */
 export function balanceTeams(
   ids: number[],
@@ -137,13 +461,12 @@ export function balanceTeams(
   random: () => number = Math.random,
   tolerance = 0.08,
   pillars?: (id: number) => BalancePillars,
+  pairSynergy?: (id1: number, id2: number) => number,
+  teammateRepeats?: (id1: number, id2: number) => number,
 ): Split | null {
   const n = ids.length;
   if (n < 2) return null;
-  const s = ids.map(strength);
   const sizeA = Math.floor(n / 2);
-  const sizeB = n - sizeA;
-  const sum = (idx: number[]) => idx.reduce((t, i) => t + s[i], 0);
 
   let candidates: { idx: number[]; cost: number; gap: number }[] = [];
 
@@ -153,35 +476,59 @@ export function balanceTeams(
       // Even sizes: fix player 0 on team A so mirror images aren't searched twice.
       if (n % 2 === 0 && !picked.includes(0)) return;
       const inA = new Set(picked);
-      const rest = [...Array(n).keys()].filter((i) => !inA.has(i));
-      const gap = Math.abs(sum(picked) / sizeA - sum(rest) / sizeB);
-      const pGap = pillars
-        ? pillarSpread(
-            [
-              picked.map((i) => ids[i]),
-              rest.map((i) => ids[i]),
-            ],
-            pillars,
-          )
-        : 0;
-      const cost = gap + 0.18 * pGap;
+      const teamAIds = picked.map((i) => ids[i]);
+      const teamBIds = ids.filter((_, i) => !inA.has(i));
+      const { cost, strengthGap } = splitCost(
+        [teamAIds, teamBIds],
+        strength,
+        pillars,
+        pairSynergy,
+        teammateRepeats,
+      );
       if (cost < best - 1e-9) {
         best = cost;
         candidates = [];
       }
-      if (cost <= best + tolerance) candidates.push({ idx: [...picked], cost, gap });
+      if (cost <= best + tolerance) {
+        candidates.push({ idx: [...picked], cost, gap: strengthGap });
+      }
     });
     candidates = candidates.filter((c) => c.cost <= best + tolerance);
   } else {
-    // Too many to search: snake draft strongest to weakest.
-    const order = [...Array(n).keys()].sort((a, b) => s[b] - s[a]);
-    const a: number[] = [];
-    const b: number[] = [];
-    order.forEach((i, k) =>
-      ((Math.floor(k / 2) + k) % 2 === 0 ? a : b).push(i),
-    );
-    const gap = Math.abs(sum(a) / a.length - sum(b) / b.length);
-    candidates = [{ idx: a, cost: gap, gap }];
+    // Too many for exhaustive search: multi-start snake draft + steepest-descent swap polish.
+    let best = Infinity;
+    const restarts = 8;
+    const results: { teamA: number[]; cost: number; gap: number }[] = [];
+    for (let r = 0; r < restarts; r++) {
+      const jitter = r === 0 ? 0 : 0.35;
+      const order = [...ids].sort(
+        (a, b) =>
+          strength(b) + (random() - 0.5) * jitter - (strength(a) + (random() - 0.5) * jitter),
+      );
+      const tA: number[] = [];
+      const tB: number[] = [];
+      order.forEach((id, k) =>
+        ((Math.floor(k / 2) + k) % 2 === 0 ? tA : tB).push(id),
+      );
+      polishTeamsBySwaps([tA, tB], strength, pillars, pairSynergy, teammateRepeats);
+      const { cost, strengthGap } = splitCost(
+        [tA, tB],
+        strength,
+        pillars,
+        pairSynergy,
+        teammateRepeats,
+      );
+      if (cost < best) best = cost;
+      results.push({ teamA: tA, cost, gap: strengthGap });
+    }
+    const idToIdx = new Map(ids.map((id, i) => [id, i]));
+    candidates = results
+      .filter((r) => r.cost <= best + tolerance)
+      .map((r) => ({
+        idx: r.teamA.map((id) => idToIdx.get(id)!),
+        cost: r.cost,
+        gap: r.gap,
+      }));
   }
 
   const pick = candidates[Math.floor(random() * candidates.length)];
@@ -318,6 +665,9 @@ export type TeamSquad = {
   playerIds: number[];
   avgStrength: number;
   synergyScore: number;
+  avgHeightCm?: number | null;
+  avgWeightKg?: number | null;
+  roleCounts?: Record<Role3v3, number>;
 };
 
 export type MultiTeamResult = {
@@ -336,9 +686,45 @@ export const SQUAD_COLORS = [
   { name: "Team Red", color: "bg-rose-500/20 text-rose-700 border-rose-300" },
 ];
 
+function buildSquads(
+  teams: number[][],
+  strength: (id: number) => number,
+  sortByStrength: boolean,
+  pairSynergy?: (id1: number, id2: number) => number,
+  pillars?: (id: number) => BalancePillars,
+): TeamSquad[] {
+  const teamAvg = (t: number[]) =>
+    t.length > 0 ? t.reduce((sum, id) => sum + strength(id), 0) / t.length : 0;
+
+  return teams.map((playerList, idx) => {
+    const ordered = sortByStrength
+      ? [...playerList].sort((a, b) => strength(b) - strength(a))
+      : [...playerList];
+    const avg = teamAvg(ordered);
+    const synergy = teamAvgSynergy(ordered, pairSynergy);
+    const physical = teamPhysicalStats(ordered, pillars);
+
+    const conf = SQUAD_COLORS[idx % SQUAD_COLORS.length];
+    return {
+      id: `team-${idx + 1}`,
+      name: conf.name,
+      color: conf.color,
+      playerIds: ordered,
+      avgStrength: avg,
+      synergyScore: synergy,
+      avgHeightCm: physical.avgHeightCm,
+      avgWeightKg: physical.avgWeightKg,
+      roleCounts: physical.roleCounts,
+    };
+  });
+}
+
 /**
- * Balances a pool of players into 2, 3, or 4 teams as evenly as possible.
- * Uses simulated annealing / snake distribution + local swaps to minimize maximum strength gap.
+ * Balances a pool of players into 2, 3, or 4 teams across strength, height, weight,
+ * 3v3 roles (HDL/WNG/BIG), skill pillars, and optional pair synergy.
+ * - For 2 teams (<= 16 players), delegates to the exact exhaustive `balanceTeams` solver.
+ * - For 3-4 teams, runs multi-start snake drafts + steepest-descent pairwise swaps,
+ *   tracking the true global best and choosing randomly among near-optimal splits within `tolerance`.
  */
 export function balanceMultiTeams(
   ids: number[],
@@ -347,6 +733,8 @@ export function balanceMultiTeams(
   pairSynergy?: (id1: number, id2: number) => number,
   random: () => number = Math.random,
   pillars?: (id: number) => BalancePillars,
+  tolerance = 0.08,
+  teammateRepeats?: (id1: number, id2: number) => number,
 ): MultiTeamResult {
   const k = Math.max(2, Math.min(4, numTeams));
   const n = ids.length;
@@ -359,85 +747,73 @@ export function balanceMultiTeams(
     };
   }
 
-  // Sort descending by strength
-  const sorted = [...ids].sort((a, b) => strength(b) - strength(a));
+  let chosenTeams: number[][];
 
-  // Initial snake draft assignment
-  const teams: number[][] = Array.from({ length: k }, () => []);
-  for (let i = 0; i < sorted.length; i++) {
-    const round = Math.floor(i / k);
-    const pos = round % 2 === 0 ? i % k : k - 1 - (i % k);
-    teams[pos].push(sorted[i]);
-  }
-
-  const teamAvg = (t: number[]) =>
-    t.length > 0 ? t.reduce((sum, id) => sum + strength(id), 0) / t.length : 0;
-
-  const spreadCost = () => {
-    const strengthGap =
-      Math.max(...teams.map(teamAvg)) - Math.min(...teams.map(teamAvg));
-    return strengthGap + 0.18 * pillarSpread(teams, pillars);
-  };
-
-  // Local optimization: try swapping pairs of players between teams to minimize strength + pillar gap
-  let bestSpread = spreadCost();
-
-  // Run up to 60 random swap iterations for fairness and variety
-  for (let iter = 0; iter < 60; iter++) {
-    const t1 = Math.floor(random() * k);
-    let t2 = Math.floor(random() * k);
-    if (t1 === t2) t2 = (t1 + 1) % k;
-
-    if (teams[t1].length === 0 || teams[t2].length === 0) continue;
-
-    const idx1 = Math.floor(random() * teams[t1].length);
-    const idx2 = Math.floor(random() * teams[t2].length);
-
-    // Swap
-    const temp = teams[t1][idx1];
-    teams[t1][idx1] = teams[t2][idx2];
-    teams[t2][idx2] = temp;
-
-    const newSpread = spreadCost();
-    if (newSpread <= bestSpread + 0.04) {
-      bestSpread = newSpread;
-    } else {
-      // Revert swap
-      const revert = teams[t1][idx1];
-      teams[t1][idx1] = teams[t2][idx2];
-      teams[t2][idx2] = revert;
+  if (k === 2) {
+    const split = balanceTeams(
+      ids,
+      strength,
+      random,
+      tolerance,
+      pillars,
+      pairSynergy,
+      teammateRepeats,
+    );
+    if (!split) {
+      return {
+        teams: [],
+        maxGap: 0,
+        fairness: "Very even",
+        mode: "balanced",
+      };
     }
-  }
+    chosenTeams = [split.A, split.B];
+  } else {
+    const restarts = 24;
+    let bestCost = Infinity;
+    const optima: { teams: number[][]; cost: number }[] = [];
 
-  // Calculate synergy for each squad if pairSynergy function provided
-  const squads: TeamSquad[] = teams.map((playerList, idx) => {
-    const sortedSquad = [...playerList].sort((a, b) => strength(b) - strength(a));
-    const avg = teamAvg(sortedSquad);
-    let synergy = 0;
-    if (pairSynergy && sortedSquad.length >= 2) {
-      let pairsCount = 0;
-      let totalSyn = 0;
-      for (let i = 0; i < sortedSquad.length; i++) {
-        for (let j = i + 1; j < sortedSquad.length; j++) {
-          totalSyn += pairSynergy(sortedSquad[i], sortedSquad[j]);
-          pairsCount++;
-        }
+    for (let r = 0; r < restarts; r++) {
+      // Mix pure snake draft, jittered snake drafts, and full shuffles so we escape
+      // local minima and discover distinct fair rotations when avoiding repeat teammates.
+      const order =
+        r === 0
+          ? [...ids].sort((a, b) => strength(b) - strength(a))
+          : r % 2 === 0
+            ? shuffleArray(ids, random)
+            : [...ids].sort(
+                (a, b) =>
+                  strength(b) +
+                  (random() - 0.5) * 0.6 -
+                  (strength(a) + (random() - 0.5) * 0.6),
+              );
+
+      const teams: number[][] = Array.from({ length: k }, () => []);
+      for (let i = 0; i < order.length; i++) {
+        const round = Math.floor(i / k);
+        const pos = round % 2 === 0 ? i % k : k - 1 - (i % k);
+        teams[pos].push(order[i]);
       }
-      synergy = pairsCount > 0 ? totalSyn / pairsCount : 0;
+
+      const cost = polishTeamsBySwaps(
+        teams,
+        strength,
+        pillars,
+        pairSynergy,
+        teammateRepeats,
+      );
+      if (cost < bestCost - 1e-9) bestCost = cost;
+      optima.push({ teams, cost });
     }
 
-    const conf = SQUAD_COLORS[idx % SQUAD_COLORS.length];
-    return {
-      id: `team-${idx + 1}`,
-      name: conf.name,
-      color: conf.color,
-      playerIds: sortedSquad,
-      avgStrength: avg,
-      synergyScore: synergy,
-    };
-  });
+    const good = optima.filter((o) => o.cost <= bestCost + tolerance);
+    chosenTeams = good[Math.floor(random() * good.length)].teams;
+    // Shuffle team color/slot labels so Team Gold isn't always the same anchor group.
+    chosenTeams = shuffleArray(chosenTeams, random);
+  }
 
-  const maxGap = Math.max(...squads.map((s) => s.avgStrength)) - Math.min(...squads.map((s) => s.avgStrength));
+  const squads = buildSquads(chosenTeams, strength, true, pairSynergy, pillars);
+  const maxGap = spread(squads.map((s) => s.avgStrength));
 
   return {
     teams: squads,
@@ -457,6 +833,7 @@ export function randomizeMultiTeams(
   strength: (id: number) => number,
   pairSynergy?: (id1: number, id2: number) => number,
   random: () => number = Math.random,
+  pillars?: (id: number) => BalancePillars,
 ): MultiTeamResult {
   const k = Math.max(2, Math.min(4, numTeams));
   const n = ids.length;
@@ -479,38 +856,8 @@ export function randomizeMultiTeams(
     teams[i % k].push(shuffled[i]);
   }
 
-  const teamAvg = (t: number[]) =>
-    t.length > 0 ? t.reduce((sum, id) => sum + strength(id), 0) / t.length : 0;
-
-  const squads: TeamSquad[] = teams.map((playerList, idx) => {
-    const avg = teamAvg(playerList);
-    let synergy = 0;
-    if (pairSynergy && playerList.length >= 2) {
-      let pairsCount = 0;
-      let totalSyn = 0;
-      for (let i = 0; i < playerList.length; i++) {
-        for (let j = i + 1; j < playerList.length; j++) {
-          totalSyn += pairSynergy(playerList[i], playerList[j]);
-          pairsCount++;
-        }
-      }
-      synergy = pairsCount > 0 ? totalSyn / pairsCount : 0;
-    }
-
-    const conf = SQUAD_COLORS[idx % SQUAD_COLORS.length];
-    return {
-      id: `team-${idx + 1}`,
-      name: conf.name,
-      color: conf.color,
-      playerIds: playerList,
-      avgStrength: avg,
-      synergyScore: synergy,
-    };
-  });
-
-  const maxGap =
-    Math.max(...squads.map((s) => s.avgStrength)) -
-    Math.min(...squads.map((s) => s.avgStrength));
+  const squads = buildSquads(teams, strength, false, pairSynergy, pillars);
+  const maxGap = spread(squads.map((s) => s.avgStrength));
 
   let matchupFlavor: RandomMatchupFlavor;
   let commentaryList: string[];

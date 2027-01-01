@@ -239,6 +239,8 @@ export type BalancePillars = {
   sizeRim: number;
   creation: number;
   role3v3?: Role3v3;
+  heightCm?: number | null;
+  weightKg?: number | null;
 };
 
 export type PillarBreakdown = {
@@ -398,7 +400,7 @@ export function deriveRole3v3(
 const BASELINE = 5.0;
 const PRIOR_GAMES = 5;
 
-function sessionDayKey(ms: number, timeZone: string): string {
+export function sessionDayKey(ms: number, timeZone: string): string {
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone,
@@ -966,6 +968,8 @@ export function computePlayerAttributeProfiles(
         effective.stamina * 0.1,
       // An unrated player's guessed role must not steer team balance.
       role3v3: rated ? role3v3 : (role3v3Override ?? undefined),
+      heightCm: p.heightCm ?? null,
+      weightKg: p.weightKg ?? null,
     };
 
     out.set(p.id, {

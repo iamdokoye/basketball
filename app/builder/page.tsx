@@ -4,7 +4,7 @@ import {
   computePlayerAttributeProfiles,
   computeTodayFatigue,
 } from "@/lib/attributes";
-import { playerStrengths } from "@/lib/balance";
+import { playerStrengths, recentTeammateCounts } from "@/lib/balance";
 import { leagueTimeZone } from "@/lib/format";
 import { pairStats } from "@/lib/chemistry";
 import { TeamBuilder } from "./TeamBuilder";
@@ -32,6 +32,7 @@ export default async function BuilderPage() {
   const pillars = Object.fromEntries(
     [...attributeProfiles.entries()].map(([id, prof]) => [id, prof.pillars]),
   );
+  const teammateRepeats = recentTeammateCounts(games, access.now, tz);
 
   // Compute synergy map for all pairs
   const pairs = pairStats(games);
@@ -49,6 +50,7 @@ export default async function BuilderPage() {
       strengths={strengths}
       pillars={pillars}
       synergies={synergies}
+      initialTeammateRepeats={teammateRepeats}
     />
   );
 }
