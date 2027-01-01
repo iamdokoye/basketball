@@ -14,7 +14,7 @@ import { MvpCard } from "@/app/components/MvpCard";
 import { SectionHeader } from "@/app/components/PageHeader";
 import { SessionStatus } from "@/app/components/SessionStatus";
 import { Countdown } from "@/app/components/Countdown";
-import { buildCards, cardsLock } from "@/lib/cards";
+import { buildCards, cardsLock, groupByYear, yearKey } from "@/lib/cards";
 
 export const dynamic = "force-dynamic";
 
@@ -46,9 +46,18 @@ export default async function Home() {
   const lock = cardsLock(access.now, games, tz);
   const cardsHidden = lock.locked && isThisWeek;
 
-  // Last month's recap slideshow, on Home for the first week of the new month.
-  const { d } = localDate(access.now, tz);
+  // Last year's black-and-gold recap slideshow, on Home for the first two weeks of January.
+  const { m, d } = localDate(access.now, tz);
   const thisMonth = monthKey(access.now, tz);
+  const thisYear = yearKey(access.now, tz);
+  const lastYearPeriod =
+    m === 1 && d <= 14 ? groupByYear(games, tz).find((p) => p.key < thisYear) : undefined;
+  const lastYearFinals = lastYearPeriod?.games ?? [];
+  const lastYearCards = lastYearPeriod
+    ? buildCards(lastYearFinals, "year", lastYearPeriod)
+    : [];
+
+  // Last month's recap slideshow, on Home for the first week of the new month.
   const lastMonthPeriod =
     d <= 7 ? groupByPeriod(games, "month", tz, day).find((p) => p.key < thisMonth) : undefined;
   const lastMonthFinals = lastMonthPeriod?.games ?? [];
@@ -106,7 +115,64 @@ export default async function Home() {
 
       <InstallHint />
 
-      {lastMonthPeriod && lastMonthFinals.length > 0 && (
+      {lastYearPeriod && lastYearFinals.length > 0 && lastYearCards.length > 0 && (
+        <section>
+          {/* Yearly Showcase Hero Card (Black & Gold) */}
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#140e04] via-[#451a03] to-[#a16207] p-5 text-white shadow-lg ring-1 ring-amber-300/30">
+            <div
+              className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-amber-300/25 blur-3xl"
+              aria-hidden
+            />
+            <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-2 w-2 rounded-full bg-amber-300" />
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-amber-200">
+                    Yearly Showcase
+                  </span>
+                </div>
+                <h3 className="text-2xl font-black tracking-tight text-amber-50 sm:text-3xl">
+                  {lastYearPeriod.label} Recap
+                </h3>
+                <p className="max-w-md text-xs font-medium text-white/80">
+                  The year&apos;s MVPs, gold title cards and month-by-month roll call with music.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-semibold text-white/80">
+                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 backdrop-blur-sm">
+                    {lastYearFinals.length} {lastYearFinals.length === 1 ? "game" : "games"}
+                  </span>
+                  <span className="rounded-full bg-amber-300/15 px-2.5 py-0.5 text-amber-100 backdrop-blur-sm">
+                    {lastYearCards.length} {lastYearCards.length === 1 ? "gold card" : "gold cards"}
+                  </span>
+                  <Link
+                    href={`/cards?tier=year&period=${lastYearPeriod.key}`}
+                    className="rounded-full bg-white/10 px-2.5 py-0.5 text-amber-100 underline-offset-2 backdrop-blur-sm hover:bg-white/20 hover:underline"
+                  >
+                    View gold cards →
+                  </Link>
+                </div>
+              </div>
+
+              <Link
+                href={`/cards/show?tier=year&period=${lastYearPeriod.key}&from=home`}
+                className="group flex shrink-0 items-center justify-center gap-3 rounded-2xl bg-amber-300 px-5 py-3.5 text-sm font-black text-stone-950 shadow-md transition-all hover:bg-amber-200 active:scale-[0.98] sm:self-center"
+              >
+                <span
+                  className="grid h-8 w-8 place-items-center rounded-full bg-stone-950 text-amber-300 transition-transform group-hover:scale-105"
+                  aria-hidden
+                >
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </span>
+                <span>Watch {lastYearPeriod.label} recap</span>
+              </Link>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {lastMonthPeriod && lastMonthFinals.length > 0 && lastMonthCards.length > 0 && (
         <section>
           {/* Slideshow Hero Card */}
           <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0b1226] via-[#172554] to-[#1e40af] p-5 text-white shadow-lg">
@@ -179,7 +245,13 @@ export default async function Home() {
             href="/mvp?tab=weekly"
             link="Past MVPs"
           />
-          <MvpCard kind="week" periodLabel={week.label} isCurrent={isThisWeek} result={weekMvp} />
+          <MvpCard
+            kind="week"
+            periodLabel={week.label}
+            isCurrent={isThisWeek}
+            result={weekMvp}
+            href={`/rankings?view=week&p=${encodeURIComponent(week.key)}`}
+          />
           <div className="grid grid-cols-2 gap-3">
             <Link href="/cards" className="glass-1 rounded-2xl p-4 active:scale-[0.99]">
               <span className="block font-bold">Title cards</span>
