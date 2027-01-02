@@ -1,6 +1,8 @@
 import { ImageResponse } from "next/og";
+import { leagueTimeZone } from "@/lib/format";
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
 import { rankPlayers } from "@/lib/rankings";
+import { groupBySeason, seasonKey, seasonLabel, seasonMode } from "@/lib/seasons";
 import { OG_CONTENT_TYPE, OG_SIZE, OgChip, OgFrame, ogFonts } from "@/lib/og";
 
 // The player card preview, so a profile link opens with the numbers already in view.
@@ -72,9 +74,23 @@ export default async function Image({
     );
   }
 
-  const career = careerTotals(games, players);
-  const { rows } = rankPlayers(career, "rating", games.filter((g) => g.status === "final").length);
-  const row = rows.find((r) => r.playerId === playerId);
+  const tz = leagueTimeZone();
+  const mode = seasonMode();
+  const currentKey = seasonKey(Date.now(), tz, mode);
+  const currentLabel = seasonLabel(currentKey);
+  const seasonGames = groupBySeason(games, tz, mode).find((s) => s.key === currentKey)?.games ?? [];
+
+  const seasonCareer = careerTotals(seasonGames, players);
+  const seasonRow = rankPlayers(seasonCareer, "rating", seasonGames.length).rows.find(
+    (r) => r.playerId === playerId,
+  );
+  const allCareer = careerTotals(games, players);
+  const allRow = rankPlayers(allCareer, "rating", games.filter((g) => g.status === "final").length).rows.find(
+    (r) => r.playerId === playerId,
+  );
+  const useSeason = Boolean(seasonRow && seasonRow.gp > 0);
+  const row = useSeason ? seasonRow : allRow;
+  const scopeLabel = useSeason ? `${currentLabel} season` : "All time";
   const gp = row?.gp ?? 0;
   const per = (n: number) => (gp > 0 ? (n / gp).toFixed(1) : "–");
   const initials = player.name
@@ -87,7 +103,7 @@ export default async function Image({
 
   return new ImageResponse(
     (
-      <OgFrame footer={`${gp} games played · ${row?.wins ?? 0} wins · Pickup League`}>
+      <OgFrame footer={`${scopeLabel} · ${gp} games played · ${row?.wins ?? 0} wins · Pickup League`}>
         <div
           style={{
             display: "flex",

@@ -8,16 +8,17 @@ import {
   formatHeightShort,
 } from "@/lib/attributes";
 import { readMe } from "@/lib/identity";
-import { gameContext, rateLine } from "@/lib/rating";
+import { averageRating, gameContext, rateLine } from "@/lib/rating";
 import { pairStats, relationsFor, type Mate } from "@/lib/chemistry";
 import { formatShortDay, leagueGameDay, leagueTimeZone } from "@/lib/format";
-import { groupBySeason, seasonKey, seasonLabel, seasonMode } from "@/lib/seasons";
+import { groupBySeason, seasonKey, seasonLabel, seasonMode, seasonOptions } from "@/lib/seasons";
 import { clutchTotals } from "@/lib/clutch";
 import { singleGameRecords, winStreaks } from "@/lib/records";
 import { shelfEntries, trophyShelf } from "@/lib/trophies";
-import { careerTotals, listGames, listPlayers, listVotedAwards } from "@/lib/queries";
+import { careerTotals, listGames, listPlayers, listVotedAwards, type CareerLine } from "@/lib/queries";
 import { rankPlayers } from "@/lib/rankings";
 import {
+  emptyLine,
   fmtMinutes,
 } from "@/lib/stats";
 import { Avatar } from "@/app/components/Avatar";
@@ -33,7 +34,7 @@ import { computePlayerArchetype } from "@/lib/badges";
 import { getPlayerMilestones } from "@/lib/milestones";
 import { PlayerBadges } from "@/app/components/PlayerBadges";
 import { PlayerMilestonesCard } from "@/app/components/PlayerMilestonesCard";
-import { PlayerStatsView } from "@/app/components/PlayerStatsView";
+import { PlayerStatsView, type PlayerStatsScope, type SeasonSplitRow } from "@/app/components/PlayerStatsView";
 import { computePlayerShotProfile, zoneRecordsFromGames } from "@/lib/shotZones";
 import { ShotHeatmap } from "@/app/components/ShotHeatmap";
 import { generateScoutingReport } from "@/lib/scouting";
@@ -55,17 +56,29 @@ export async function generateMetadata({
   const player = players.find((p) => p.id === playerId);
   if (!player) return { title: "Player not found" };
 
-  const career = careerTotals(games, players);
-  const finals = games.filter((g) => g.status === "final").length;
-  const row = rankPlayers(career, "rating", finals).rows.find(
+  const tz = leagueTimeZone();
+  const mode = seasonMode();
+  const currentKey = seasonKey(Date.now(), tz, mode);
+  const currentLabel = seasonLabel(currentKey);
+  const seasonGames = groupBySeason(games, tz, mode).find((s) => s.key === currentKey)?.games ?? [];
+
+  const seasonCareer = careerTotals(seasonGames, players);
+  const seasonRow = rankPlayers(seasonCareer, "rating", seasonGames.length).rows.find(
     (r) => r.playerId === playerId,
   );
+  const allCareer = careerTotals(games, players);
+  const allFinals = games.filter((g) => g.status === "final").length;
+  const allRow = rankPlayers(allCareer, "rating", allFinals).rows.find(
+    (r) => r.playerId === playerId,
+  );
+  const row = seasonRow && seasonRow.gp > 0 ? seasonRow : allRow;
+  const scopePrefix = seasonRow && seasonRow.gp > 0 ? `${currentLabel}: ` : "All time: ";
   const gp = row?.gp ?? 0;
   const per = (n: number) => (gp > 0 ? (n / gp).toFixed(1) : "–");
   const title = player.name;
   const description =
     gp > 0
-      ? `${row?.rank ? `Rank #${row.rank} · ` : ""}${(row?.rating ?? 0).toFixed(1)} rating · ${per(row?.pts ?? 0)} PPG · ${per(row?.reb ?? 0)} RPG · ${per(row?.ast ?? 0)} APG in ${gp} games`
+      ? `${scopePrefix}${row?.rank ? `Rank #${row.rank} · ` : ""}${(row?.rating ?? 0).toFixed(1)} rating · ${per(row?.pts ?? 0)} PPG · ${per(row?.reb ?? 0)} RPG · ${per(row?.ast ?? 0)} APG in ${gp} games`
       : "Pickup League player profile";
   return {
     title,
@@ -95,8 +108,8 @@ export default async function PlayerPage({
   const career = careerTotals(games, players);
   const c = career.find((x) => x.playerId === playerId)!;
   const finalGames = games.filter((g) => g.status === "final");
-  const { rows: rankedRows, qualifyAt, totalGames } = rankPlayers(career, "rating", finalGames.length);
-  const ranked = rankedRows.find((r) => r.playerId === playerId);
+  const { rows: allTimeRankedRows } = rankPlayers(career, "rating", finalGames.length);
+  const allTimeRanked = allTimeRankedRows.find((r) => r.playerId === playerId);
   const log = games
     .filter((g) => g.status === "final")
     .flatMap((g) => {
@@ -168,6 +181,89 @@ export default async function PlayerPage({
   const pickupCareer = careerTotals(pickupGames, players).find((x) => x.playerId === playerId);
   const timedCareer = careerTotals(timedGames, players).find((x) => x.playerId === playerId);
 
+  const blankSeasonLine = (): CareerLine => ({
+    ...emptyLine({ id: playerId, name: player.name, team: "A" }),
+    gp: 0,
+    wins: 0,
+    losses: 0,
+    ratingSum: 0,
+    ratingW: 0,
+    injured: player.injured,
+  });
+
+  const seasonCareer = careerTotals(seasonGames, players);
+  const seasonC = seasonCareer.find((x) => x.playerId === playerId) ?? blankSeasonLine();
+  const {
+    rows: seasonRankedRows,
+    qualifyAt,
+    totalGames,
+  } = rankPlayers(seasonCareer, "rating", seasonGames.length);
+  const seasonRanked = seasonRankedRows.find((r) => r.playerId === playerId);
+
+  // Build season-by-season + All time scopes for PlayerStatsView
+  const sOpts = seasonOptions(seasons, currentSeasonKey);
+  const statsScopes: PlayerStatsScope[] = [
+    ...sOpts.map((opt) => {
+      const sGames = seasons.find((s) => s.key === opt.key)?.games ?? [];
+      const sCareer = careerTotals(sGames, players).find((x) => x.playerId === playerId) ?? blankSeasonLine();
+      const sPickup = careerTotals(sGames.filter((g) => g.gameType !== "timed"), players).find((x) => x.playerId === playerId);
+      const sTimed = careerTotals(sGames.filter((g) => g.gameType === "timed"), players).find((x) => x.playerId === playerId);
+      return {
+        key: opt.key,
+        label: opt.label,
+        career: sCareer,
+        pickupCareer: sPickup,
+        timedCareer: sTimed,
+      };
+    }),
+    {
+      key: "all",
+      label: "All time",
+      career: c,
+      pickupCareer,
+      timedCareer,
+    },
+  ];
+  const seasonRows: SeasonSplitRow[] = [
+    ...sOpts.map((opt) => {
+      const sGames = seasons.find((s) => s.key === opt.key)?.games ?? [];
+      const sc = careerTotals(sGames, players).find((x) => x.playerId === playerId) ?? blankSeasonLine();
+      return {
+        key: opt.key,
+        label: opt.label,
+        gp: sc.gp,
+        wins: sc.wins,
+        losses: sc.losses,
+        pts: sc.pts,
+        reb: sc.reb,
+        ast: sc.ast,
+        stl: sc.stl,
+        blk: sc.blk,
+        fgm: sc.fgm,
+        fga: sc.fga,
+        plusMinus: sc.plusMinus,
+        rating: sc.gp > 0 ? averageRating(sc.ratingSum, sc.ratingW) : 0,
+        isCurrent: opt.key === currentSeasonKey,
+      };
+    }),
+    {
+      key: "all",
+      label: "All time",
+      gp: c.gp,
+      wins: c.wins,
+      losses: c.losses,
+      pts: c.pts,
+      reb: c.reb,
+      ast: c.ast,
+      stl: c.stl,
+      blk: c.blk,
+      fgm: c.fgm,
+      fga: c.fga,
+      plusMinus: c.plusMinus,
+      rating: c.gp > 0 ? averageRating(c.ratingSum, c.ratingW) : 0,
+    },
+  ];
+
   const pickupBests = singleGameRecords(games, playerId, "target");
   const timedBests = singleGameRecords(games, playerId, "timed");
   const streak = winStreaks(games).find((x) => x.playerId === playerId);
@@ -177,28 +273,6 @@ export default async function PlayerPage({
     careerTotals(games, players, { standardize: true }).find((x) => x.playerId === playerId) ?? c;
   const allTimeArchetype = computePlayerArchetype(standardAllTime, clutch, finalGames.length);
 
-  const seasonCareer = careerTotals(seasonGames, players);
-  const seasonC = seasonCareer.find((x) => x.playerId === playerId) ?? {
-    ...c,
-    gp: 0,
-    pts: 0,
-    reb: 0,
-    ast: 0,
-    pass: 0,
-    stl: 0,
-    blk: 0,
-    defl: 0,
-    fgm: 0,
-    fga: 0,
-    fg3m: 0,
-    fg3a: 0,
-    ftm: 0,
-    fta: 0,
-    oreb: 0,
-    dreb: 0,
-    tov: 0,
-    plusMinus: 0,
-  };
   const seasonClutch = clutchTotals(seasonGames).find((x) => x.playerId === playerId);
   const standardSeason =
     careerTotals(seasonGames, players, { standardize: true }).find((x) => x.playerId === playerId) ??
@@ -251,8 +325,11 @@ export default async function PlayerPage({
             {player.injured && <InjuredBadge />}
           </div>
           <p className="tabular text-sm font-semibold text-muted">
-            {c.gp} {c.gp === 1 ? "game" : "games"} · {c.wins}-{c.losses}
-            {c.gp > 0 && <> · {fmtMinutes(c.sec / c.gp)} min/g</>}
+            {sLabel}: {seasonC.gp} {seasonC.gp === 1 ? "game" : "games"} · {seasonC.wins}-{seasonC.losses}
+            {seasonC.gp > 0 && <> · {fmtMinutes(seasonC.sec / seasonC.gp)} min/g</>}
+            {c.gp > seasonC.gp && (
+              <> · All time: {c.gp} GP ({c.wins}-{c.losses})</>
+            )}
             {player.heightCm && <> · {formatHeightShort(player.heightCm)}</>}
             {player.weightKg && <> · {Number(player.weightKg.toFixed(1))} kg</>}
             {(attributeProfile.rated || attributeProfile.role3v3Override) && (
@@ -327,37 +404,54 @@ export default async function PlayerPage({
             label: "Overview",
             content: (
               <>
-      {ranked && (
+      {(seasonRanked || allTimeRanked) && (
         <Link
-          href="/rankings"
+          href={seasonRanked ? "/rankings" : "/rankings?view=all"}
           className="glass-2 flex items-center justify-between rounded-2xl p-4 active:scale-[0.99]"
         >
           <div>
-            <div className="label text-muted">League rank</div>
+            <div className="label text-muted">{sLabel} season rank</div>
             <div className="text-3xl font-extrabold tracking-tight">
-              {ranked.rank ? (
-                `#${ranked.rank}`
+              {seasonRanked?.rank ? (
+                `#${seasonRanked.rank}`
               ) : player.injured ? (
                 <span className="text-2xl text-rose-600">Inactive</span>
+              ) : seasonC.gp === 0 ? (
+                <span className="text-2xl text-muted">No games yet</span>
               ) : (
                 <span className="text-2xl text-muted">Not ranked yet</span>
               )}
             </div>
             {player.injured ? (
               <p className="text-xs font-medium text-rose-600">
-                Injured · Averages frozen at {c.gp} {c.gp === 1 ? "game" : "games"}
+                Injured · Averages frozen at {seasonC.gp} {seasonC.gp === 1 ? "game" : "games"}
               </p>
-            ) : ranked.rank === null ? (
+            ) : seasonC.gp === 0 ? (
+              <p className="text-xs font-medium text-muted">
+                Season resets Jan 1
+                {allTimeRanked && (
+                  <>
+                    {" "}· All time: {allTimeRanked.rank ? `#${allTimeRanked.rank}` : "unranked"} ({allTimeRanked.rating.toFixed(1)}/10)
+                  </>
+                )}
+              </p>
+            ) : seasonRanked?.rank === null ? (
               <p className="text-xs font-medium text-muted">
                 Needs {qualifyAt} of {totalGames} games to be ranked
+              </p>
+            ) : allTimeRanked && c.gp > seasonC.gp ? (
+              <p className="text-xs font-medium text-muted">
+                All time: {allTimeRanked.rank ? `#${allTimeRanked.rank}` : "unranked"} ({allTimeRanked.rating.toFixed(1)}/10)
               </p>
             ) : null}
           </div>
           <div className="text-right">
-            <div className="label text-muted">Rating</div>
+            <div className="label text-muted">{sLabel} rating</div>
             <div className="tabular text-3xl font-extrabold tracking-tight text-court-ink">
-              {ranked.rating.toFixed(1)}
-              <span className="text-sm font-bold text-muted">/10</span>
+              {seasonRanked ? seasonRanked.rating.toFixed(1) : "–"}
+              {seasonRanked && (
+                <span className="text-sm font-bold text-muted">/10</span>
+              )}
             </div>
           </div>
         </Link>
@@ -418,6 +512,9 @@ export default async function PlayerPage({
         career={c}
         pickupCareer={pickupCareer}
         timedCareer={timedCareer}
+        scopes={statsScopes}
+        defaultScopeKey={currentSeasonKey}
+        seasonRows={seasonRows}
       />
 
       {(pickupBests.length > 0 || timedBests.length > 0 || clutch || (streak && streak.longest >= 2)) && (

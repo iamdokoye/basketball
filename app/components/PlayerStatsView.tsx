@@ -11,32 +11,75 @@ import {
   fmtTs,
 } from "@/lib/stats";
 
+export type PlayerStatsScope = {
+  key: string;
+  label: string;
+  career: CareerLine;
+  pickupCareer?: CareerLine;
+  timedCareer?: CareerLine;
+};
+
+export type SeasonSplitRow = {
+  key: string;
+  label: string;
+  gp: number;
+  wins: number;
+  losses: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  fgm: number;
+  fga: number;
+  plusMinus: number;
+  rating: number;
+  isCurrent?: boolean;
+};
+
 export function PlayerStatsView({
   career,
   pickupCareer,
   timedCareer,
+  scopes,
+  defaultScopeKey,
+  seasonRows,
 }: {
   career: CareerLine;
   pickupCareer?: CareerLine;
   timedCareer?: CareerLine;
+  scopes?: PlayerStatsScope[];
+  defaultScopeKey?: string;
+  seasonRows?: SeasonSplitRow[];
 }) {
+  const [scopeKey, setScopeKey] = useState<string>(
+    defaultScopeKey ?? scopes?.[0]?.key ?? "all",
+  );
   const [format, setFormat] = useState<"all" | "target" | "timed">("all");
   const [mode, setMode] = useState<"averages" | "totals">("averages");
   const [showAllFields, setShowAllFields] = useState(false);
 
+  const activeScope = scopes?.find((s) => s.key === scopeKey);
+  const activeCareer = activeScope?.career ?? career;
+  const activePickup = activeScope ? activeScope.pickupCareer : pickupCareer;
+  const activeTimed = activeScope ? activeScope.timedCareer : timedCareer;
+  const isAllTime = !activeScope || activeScope.key === "all";
+  const prevSeasonScope = scopes?.find((s) => s.key !== "all" && s.key !== activeScope?.key && s.career.gp > 0);
+  const allTimeScope = scopes?.find((s) => s.key === "all");
+
   const hasBothFormats = Boolean(
-    pickupCareer &&
-      timedCareer &&
-      pickupCareer.gp > 0 &&
-      timedCareer.gp > 0,
+    activePickup &&
+      activeTimed &&
+      activePickup.gp > 0 &&
+      activeTimed.gp > 0,
   );
 
   const c =
-    format === "target" && pickupCareer
-      ? pickupCareer
-      : format === "timed" && timedCareer
-        ? timedCareer
-        : career;
+    hasBothFormats && format === "target" && activePickup
+      ? activePickup
+      : hasBothFormats && format === "timed" && activeTimed
+        ? activeTimed
+        : activeCareer;
 
   const gp = c.gp;
 
@@ -132,9 +175,47 @@ export function PlayerStatsView({
 
   return (
     <div className="space-y-3.5">
+      {/* Season / All-time Switcher */}
+      {scopes && scopes.length > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <nav
+            aria-label="Season stats filter"
+            className="flex flex-wrap gap-1.5"
+          >
+            {scopes.map((s) => {
+              const selected = s.key === (activeScope?.key ?? "all");
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => {
+                    setScopeKey(s.key);
+                    setFormat("all");
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition active:scale-95 ${
+                    selected
+                      ? "bg-court-ink text-white shadow-xs"
+                      : "glass-1 text-muted hover:text-ink"
+                  }`}
+                >
+                  {s.label}
+                </button>
+              );
+            })}
+          </nav>
+          <span className="text-[11px] font-semibold text-muted">
+            {isAllTime
+              ? "All-time totals & averages"
+              : `${activeScope.label} season · resets Jan 1`}
+          </span>
+        </div>
+      )}
+
       {/* Format & Mode Switchers */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="label text-xs">Stats &amp; Box Performance</div>
+        <div className="label text-xs">
+          {isAllTime ? "All-Time Stats" : `${activeScope.label} Season Stats`}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Format Switcher (Only visible when player has participated in multiple formats) */}
@@ -149,7 +230,7 @@ export function PlayerStatsView({
                     : "text-muted hover:text-ink"
                 }`}
               >
-                All ({career.gp})
+                All ({activeCareer.gp})
               </button>
               <button
                 type="button"
@@ -160,7 +241,7 @@ export function PlayerStatsView({
                     : "text-muted hover:text-ink"
                 }`}
               >
-                First to 20 ({pickupCareer?.gp})
+                First to 20 ({activePickup?.gp})
               </button>
               <button
                 type="button"
@@ -171,7 +252,7 @@ export function PlayerStatsView({
                     : "text-muted hover:text-ink"
                 }`}
               >
-                Timed ({timedCareer?.gp})
+                Timed ({activeTimed?.gp})
               </button>
             </div>
           )}
@@ -216,15 +297,49 @@ export function PlayerStatsView({
       {hasBothFormats && (
         <p className="px-1 text-[11px] text-muted">
           {format === "target" && (
-            <span>Showing stats from <strong>First to 20 pickup games only</strong> ({pickupCareer?.gp} games).</span>
+            <span>Showing stats from <strong>First to 20 pickup games only</strong> ({activePickup?.gp} games).</span>
           )}
           {format === "timed" && (
-            <span>Showing stats from <strong>Timed regulation games only</strong> ({timedCareer?.gp} games).</span>
+            <span>Showing stats from <strong>Timed regulation games only</strong> ({activeTimed?.gp} games).</span>
           )}
           {format === "all" && (
-            <span>Combined career across all formats ({pickupCareer?.gp} pickup games, {timedCareer?.gp} timed games).</span>
+            <span>Combined {isAllTime ? "career" : `${activeScope.label} season`} across all formats ({activePickup?.gp} pickup games, {activeTimed?.gp} timed games).</span>
           )}
         </p>
+      )}
+
+      {!isAllTime && activeCareer.gp === 0 && (
+        <div className="glass-1 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs text-muted">
+          <span>
+            No games played in <strong className="text-ink">{activeScope.label}</strong> yet. Season stats reset on Jan 1.
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {prevSeasonScope && (
+              <button
+                type="button"
+                onClick={() => {
+                  setScopeKey(prevSeasonScope.key);
+                  setFormat("all");
+                }}
+                className="rounded-full bg-court-ink px-3 py-1 text-[11px] font-bold text-white active:scale-95"
+              >
+                View {prevSeasonScope.label}
+              </button>
+            )}
+            {allTimeScope && allTimeScope.career.gp > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setScopeKey("all");
+                  setFormat("all");
+                }}
+                className="rounded-full bg-black/[0.06] px-3 py-1 text-[11px] font-bold text-ink active:scale-95"
+              >
+                View All time
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Dynamic Stat Cards Grid */}
@@ -262,7 +377,7 @@ export function PlayerStatsView({
                 Complete Statistical Fields Breakdown
               </h3>
               <p className="text-xs text-muted">
-                Career totals, per-game averages, and shooting splits for every tracked metric.
+                {isAllTime ? "All-time" : `${activeScope.label} season`} totals, per-game averages, and shooting splits for every tracked metric.
               </p>
             </div>
           </div>
@@ -303,6 +418,104 @@ export function PlayerStatsView({
             ))}
           </div>
         </div>
+      )}
+
+      {/* Season-by-season splits + All-time row (NBA / FIBA style) */}
+      {seasonRows && seasonRows.length > 0 && (
+        <section className="space-y-2 pt-2">
+          <div className="flex items-baseline justify-between px-1">
+            <h3 className="label">Season by season</h3>
+            <span className="text-[11px] font-semibold text-muted">
+              Tap a row to view details
+            </span>
+          </div>
+          <div className="glass-2 overflow-hidden rounded-2xl">
+            <div className="overflow-x-auto">
+              <table className="tabular w-full whitespace-nowrap text-xs">
+                <thead>
+                  <tr className="label text-muted">
+                    <th className="sticky-cell px-3 py-2.5 text-left font-semibold">
+                      Season
+                    </th>
+                    <th className="px-2 py-2.5 text-right font-semibold">GP</th>
+                    <th className="px-2 py-2.5 text-right font-semibold">W-L</th>
+                    <th className="px-2 py-2.5 text-right font-semibold">PPG</th>
+                    <th className="px-2 py-2.5 text-right font-semibold">RPG</th>
+                    <th className="px-2 py-2.5 text-right font-semibold">APG</th>
+                    <th className="px-2 py-2.5 text-right font-semibold">SPG</th>
+                    <th className="px-2 py-2.5 text-right font-semibold">BPG</th>
+                    <th className="px-2 py-2.5 text-right font-semibold">FG%</th>
+                    <th className="px-2 py-2.5 text-right font-semibold">+/-</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">RTG</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-black/[0.06]">
+                  {seasonRows.map((row) => {
+                    const selected = row.key === (activeScope?.key ?? "all");
+                    const isAll = row.key === "all";
+                    return (
+                      <tr
+                        key={row.key}
+                        onClick={() => {
+                          if (scopes?.some((s) => s.key === row.key)) {
+                            setScopeKey(row.key);
+                            setFormat("all");
+                          }
+                        }}
+                        className={`cursor-pointer transition-colors hover:bg-black/[0.03] ${
+                          isAll
+                            ? "border-t-2 border-black/10 bg-black/[0.025] font-bold"
+                            : selected
+                              ? "bg-court-soft/10"
+                              : ""
+                        }`}
+                      >
+                        <td className="sticky-cell px-3 py-2.5 font-bold text-ink">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>{row.label}</span>
+                            {row.isCurrent && (
+                              <span className="rounded-full bg-court-ink/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-court-ink">
+                                now
+                              </span>
+                            )}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2.5 text-right">{row.gp}</td>
+                        <td className="px-2 py-2.5 text-right">
+                          {row.wins}-{row.losses}
+                        </td>
+                        <td className="px-2 py-2.5 text-right font-semibold">
+                          {fmtAvg(row.pts, row.gp)}
+                        </td>
+                        <td className="px-2 py-2.5 text-right">
+                          {fmtAvg(row.reb, row.gp)}
+                        </td>
+                        <td className="px-2 py-2.5 text-right">
+                          {fmtAvg(row.ast, row.gp)}
+                        </td>
+                        <td className="px-2 py-2.5 text-right">
+                          {fmtAvg(row.stl, row.gp)}
+                        </td>
+                        <td className="px-2 py-2.5 text-right">
+                          {fmtAvg(row.blk, row.gp)}
+                        </td>
+                        <td className="px-2 py-2.5 text-right">
+                          {fmtPct(row.fgm, row.fga)}
+                        </td>
+                        <td className="px-2 py-2.5 text-right">
+                          {row.gp > 0 ? fmtSigned(row.plusMinus / row.gp, 1) : "–"}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-bold text-court-ink">
+                          {row.gp > 0 ? row.rating.toFixed(1) : "–"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       )}
     </div>
   );

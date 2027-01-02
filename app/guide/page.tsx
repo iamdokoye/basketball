@@ -19,6 +19,7 @@ export default async function GuidePage() {
     { title: "After the session", text: `That day's title cards are revealed at ${hour(cardsHour())}.` },
     { title: "Rest of the week", text: "Browse results, share the weekly recap and see who moved in the rankings." },
     { title: "End of the month and year", text: "Awards and the bigger title cards are handed out." },
+    { title: "New season (Jan 1)", text: "Every new year opens a fresh season. PPG, stats, rankings and standings reset to zero, while past seasons and All-time stats, records and milestones are always kept." },
   ];
 
   const terms = [

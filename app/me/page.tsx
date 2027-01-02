@@ -17,7 +17,7 @@ import { rankPlayers } from "@/lib/rankings";
 import { gameContext, rateLine } from "@/lib/rating";
 import { generateScoutingReport } from "@/lib/scouting";
 import { shelfEntries, trophyShelf } from "@/lib/trophies";
-import { fmtMinutes } from "@/lib/stats";
+import { fmtMinutes, emptyLine } from "@/lib/stats";
 import { Avatar } from "@/app/components/Avatar";
 import { PhysicalsEditor } from "@/app/components/PhysicalsEditor";
 import { JerseyEditor } from "./JerseyEditor";
@@ -81,10 +81,34 @@ export default async function MePage() {
   if (!player || !c) return <MissingPlayer />;
 
   const finalGames = games.filter((g) => g.status === "final");
-  const { rows, qualifyAt, totalGames } = rankPlayers(
+  const { rows: allTimeRows } = rankPlayers(
     career,
     "rating",
     finalGames.length,
+  );
+  const allTimeRanked = allTimeRows.find((r) => r.playerId === playerId);
+  const timeZone = leagueTimeZone();
+  const sMode = seasonMode();
+  const currentSeasonKey = seasonKey(access.now, timeZone, sMode);
+  const sLabel = seasonLabel(currentSeasonKey);
+  const seasons = groupBySeason(games, timeZone, sMode);
+  const currentSeason = seasons.find((s) => s.key === currentSeasonKey);
+  const seasonGames = currentSeason ? currentSeason.games : [];
+
+  const seasonCareer = careerTotals(seasonGames, players);
+  const seasonC = seasonCareer.find((x) => x.playerId === playerId) ?? {
+    ...emptyLine({ id: playerId, name: player.name, team: "A" }),
+    gp: 0,
+    wins: 0,
+    losses: 0,
+    ratingSum: 0,
+    ratingW: 0,
+    injured: player.injured,
+  };
+  const { rows, qualifyAt, totalGames } = rankPlayers(
+    seasonCareer,
+    "rating",
+    seasonGames.length,
   );
   const ranked = rows.find((r) => r.playerId === playerId);
   const attributeProfile = computePlayerAttributeProfiles(
@@ -153,42 +177,12 @@ export default async function MePage() {
       playerNames,
     ).get(playerId),
   );
-  const timeZone = leagueTimeZone();
-  const sMode = seasonMode();
-  const currentSeasonKey = seasonKey(access.now, timeZone, sMode);
-  const sLabel = seasonLabel(currentSeasonKey);
-  const seasons = groupBySeason(games, timeZone, sMode);
-  const currentSeason = seasons.find((s) => s.key === currentSeasonKey);
-  const seasonGames = currentSeason ? currentSeason.games : [];
-
   const clutch = clutchTotals(games).find((x) => x.playerId === playerId);
   // Archetypes compare against fixed bars, so feed them stats standardized to a game to 20.
   const standardAllTime =
     careerTotals(games, players, { standardize: true }).find((x) => x.playerId === playerId) ?? c;
   const allTimeArchetype = computePlayerArchetype(standardAllTime, clutch, finalGames.length);
 
-  const seasonCareer = careerTotals(seasonGames, players);
-  const seasonC = seasonCareer.find((x) => x.playerId === playerId) ?? {
-    ...c,
-    gp: 0,
-    pts: 0,
-    reb: 0,
-    ast: 0,
-    pass: 0,
-    stl: 0,
-    blk: 0,
-    defl: 0,
-    fgm: 0,
-    fga: 0,
-    fg3m: 0,
-    fg3a: 0,
-    ftm: 0,
-    fta: 0,
-    oreb: 0,
-    dreb: 0,
-    tov: 0,
-    plusMinus: 0,
-  };
   const seasonClutch = clutchTotals(seasonGames).find((x) => x.playerId === playerId);
   const standardSeason =
     careerTotals(seasonGames, players, { standardize: true }).find((x) => x.playerId === playerId) ??
@@ -229,8 +223,11 @@ export default async function MePage() {
             {player.name}
           </h1>
           <p className="tabular text-sm font-semibold text-muted">
-            {c.gp} {c.gp === 1 ? "game" : "games"} · {c.wins}-{c.losses}
-            {c.gp > 0 && <> · {fmtMinutes(c.sec / c.gp)} min/g</>}
+            {sLabel}: {seasonC.gp} {seasonC.gp === 1 ? "game" : "games"} · {seasonC.wins}-{seasonC.losses}
+            {seasonC.gp > 0 && <> · {fmtMinutes(seasonC.sec / seasonC.gp)} min/g</>}
+            {c.gp > seasonC.gp && (
+              <> · All time: {c.gp} GP ({c.wins}-{c.losses})</>
+            )}
           </p>
         </div>
       </div>
@@ -248,31 +245,48 @@ export default async function MePage() {
         </Link>
       )}
 
-      {ranked && (
+      {(ranked || allTimeRanked) && (
         <Link
-          href="/rankings"
+          href={ranked ? "/rankings" : "/rankings?view=all"}
           className="glass-2 flex items-center justify-between rounded-2xl p-4 active:scale-[0.99]"
         >
           <div>
-            <div className="label text-muted">League rank</div>
+            <div className="label text-muted">{sLabel} season rank</div>
             <div className="text-3xl font-extrabold tracking-tight">
-              {ranked.rank ? (
+              {ranked?.rank ? (
                 `#${ranked.rank}`
+              ) : seasonC.gp === 0 ? (
+                <span className="text-2xl text-muted">No games yet</span>
               ) : (
                 <span className="text-2xl text-muted">Not ranked yet</span>
               )}
             </div>
-            {ranked.rank === null && (
+            {seasonC.gp === 0 ? (
+              <p className="text-xs font-medium text-muted">
+                Season resets Jan 1
+                {allTimeRanked && (
+                  <>
+                    {" "}· All time: {allTimeRanked.rank ? `#${allTimeRanked.rank}` : "unranked"} ({allTimeRanked.rating.toFixed(1)}/10)
+                  </>
+                )}
+              </p>
+            ) : ranked?.rank === null ? (
               <p className="text-xs font-medium text-muted">
                 Needs {qualifyAt} of {totalGames} games to be ranked
               </p>
-            )}
+            ) : allTimeRanked && c.gp > seasonC.gp ? (
+              <p className="text-xs font-medium text-muted">
+                All time: {allTimeRanked.rank ? `#${allTimeRanked.rank}` : "unranked"} ({allTimeRanked.rating.toFixed(1)}/10)
+              </p>
+            ) : null}
           </div>
           <div className="text-right">
-            <div className="label text-muted">Rating</div>
+            <div className="label text-muted">{sLabel} rating</div>
             <div className="tabular text-3xl font-extrabold tracking-tight text-court-ink">
-              {ranked.rating.toFixed(1)}
-              <span className="text-sm font-bold text-muted">/10</span>
+              {ranked ? ranked.rating.toFixed(1) : "–"}
+              {ranked && (
+                <span className="text-sm font-bold text-muted">/10</span>
+              )}
             </div>
           </div>
         </Link>

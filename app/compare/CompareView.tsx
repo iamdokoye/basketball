@@ -14,11 +14,17 @@ export function CompareView({
   p1Id,
   p2Id,
   data,
+  seasonKey,
+  seasonLabel,
+  seasonOptions,
 }: {
   players: Player[];
   p1Id: number;
   p2Id: number;
   data: HeadToHeadSummary | null;
+  seasonKey: string;
+  seasonLabel: string;
+  seasonOptions: { key: string; label: string }[];
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<"all" | "scoring" | "impact" | "defense" | "shooting">("all");
@@ -27,8 +33,13 @@ export function CompareView({
 
   const activePlayers = players.filter((p) => !p.archived);
 
-  function switchPlayers(newP1: number, newP2: number) {
-    router.push(`/compare?p1=${newP1}&p2=${newP2}`);
+  function switchPlayers(newP1: number, newP2: number, nextSeason: string = seasonKey) {
+    const q = new URLSearchParams({
+      p1: String(newP1),
+      p2: String(newP2),
+      season: nextSeason,
+    });
+    router.push(`/compare?${q.toString()}`);
   }
 
   function swap() {
@@ -171,6 +182,31 @@ export function CompareView({
       </div>
 
       {/* Head-to-Head Banner */}
+      <nav
+        aria-label="Season stats filter"
+        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {seasonOptions.map((o) =>
+          o.key === seasonKey ? (
+            <span
+              key={o.key}
+              aria-current="page"
+              className="shrink-0 rounded-full bg-court-ink px-3.5 py-1.5 text-xs font-semibold text-white"
+            >
+              {o.label}
+            </span>
+          ) : (
+            <Link
+              key={o.key}
+              href={`/compare?p1=${p1Id}&p2=${p2Id}&season=${encodeURIComponent(o.key)}`}
+              className="glass-1 shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold text-muted"
+            >
+              {o.label}
+            </Link>
+          ),
+        )}
+      </nav>
+
       <section className="glass-2 relative z-0 overflow-hidden rounded-3xl p-5 sm:p-6">
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
           {/* P1 Side */}
@@ -322,7 +358,9 @@ export function CompareView({
       {/* Tale of the Tape Stat Matrix */}
       <section className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between px-1">
-          <h2 className="label">Career stat battle</h2>
+          <h2 className="label">
+            {seasonKey === "all" ? "All-time stat battle" : `${seasonLabel} stat battle`}
+          </h2>
           {/* Category Filter Pills */}
           <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
             {(["all", "scoring", "impact", "defense", "shooting"] as const).map((k) => (

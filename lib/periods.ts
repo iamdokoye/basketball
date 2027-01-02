@@ -1,6 +1,6 @@
 import type { Game } from "./queries";
 import { groupByPeriod } from "./mvp";
-import { groupBySeason, pickSeason, seasonKey, seasonMode, type SeasonMode } from "./seasons";
+import { groupBySeason, pickSeason, seasonKey, seasonMode, seasonOptions, type SeasonMode } from "./seasons";
 
 // One way to pick "which games" for Rankings and Standings: a week, a month, a season/year, or all time.
 // URL: ?view=week|month|year|all&p=<period key>. The older ?season=<key> links still work.
@@ -37,7 +37,7 @@ export function resolvePeriod(args: {
 }): ResolvedPeriod {
   const mode = args.mode ?? seasonMode();
   const final = args.games.filter((g) => g.status === "final");
-  const yearTabLabel = mode === "year" ? "Year" : "Season";
+  const yearTabLabel = "Season";
 
   let view: PeriodView = VIEWS.includes(args.view as PeriodView) ? (args.view as PeriodView) : "year";
   let p = args.p;
@@ -61,9 +61,9 @@ export function resolvePeriod(args: {
     return {
       view,
       key: picked.key,
-      label: mode === "year" ? picked.label : `${picked.label} season`,
+      label: `${picked.label} season`,
       games: picked.games,
-      options: seasons.map((s) => ({ key: s.key, label: s.label })),
+      options: seasonOptions(seasons, current),
       over: picked.key < current,
       yearTabLabel,
     };

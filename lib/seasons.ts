@@ -2,7 +2,8 @@ import type { Game } from "./queries";
 import { localDate } from "./mvp";
 
 // Seasons are worked out from each game's date, so nothing is stored and nothing needs resetting:
-// when a new season starts, the first game in it opens it, and the old one keeps its standings.
+// a new season automatically begins on the first day of the period (Jan 1 for "year"), with fresh
+// stats starting at zero, while older seasons and All time keep their full history.
 // LEAGUE_SEASON picks the length: "year" (default), "half" (Jan-Jun, Jul-Dec) or "quarter".
 // Changing it re-sorts every past game into the new seasons.
 
@@ -44,9 +45,25 @@ export function groupBySeason(games: Game[], timeZone: string, mode: SeasonMode 
 /** What a page shows for a `?season=` value: one season, or everything ("all"). */
 export type SeasonView = { key: string; label: string; games: Game[] };
 
+/** Season selector options, newest first, always including the active calendar season. */
+export function seasonOptions(
+  seasons: Season[],
+  currentKey: string,
+): { key: string; label: string }[] {
+  const byKey = new Map<string, string>();
+  byKey.set(currentKey, seasonLabel(currentKey));
+  for (const s of seasons) {
+    if (!byKey.has(s.key)) byKey.set(s.key, s.label);
+  }
+  return [...byKey.entries()]
+    .sort(([a], [b]) => (a < b ? 1 : -1))
+    .map(([key, label]) => ({ key, label }));
+}
+
 /**
- * Picks the view: the requested season if it exists, "all" for all time, otherwise the current
- * season (or the latest one with games, e.g. just after a new season starts but before its first game).
+ * Picks the view: "all" for all time, a requested season if it exists (or the current season
+ * if requested before its first game), otherwise the current calendar season (starting empty
+ * on day 1 of a new season so stats reset cleanly, like NBA/FIBA).
  */
 export function pickSeason(
   seasons: Season[],
@@ -62,6 +79,7 @@ export function pickSeason(
   if (requested === "all") return all;
   const wanted = seasons.find((s) => s.key === requested);
   if (wanted) return wanted;
-  const fallback = seasons.find((s) => s.key === currentKey) ?? seasons[0];
-  return fallback ?? all;
+  const current = seasons.find((s) => s.key === currentKey);
+  if (current) return current;
+  return { key: currentKey, label: seasonLabel(currentKey), games: [] };
 }

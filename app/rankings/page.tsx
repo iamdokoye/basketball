@@ -131,11 +131,16 @@ export default async function RankingsPage({
   );
   const hasProvisional = rows.some((r) => r.rank === null);
 
+  const prevSeasonOption =
+    period.view === "year"
+      ? period.options.find((o) => o.key < period.key)
+      : undefined;
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Rankings"
-        description="Tap a stat to sort by it. Tap it again to see what it means."
+        description={`${period.label} · Stats reset at the start of every year; pick a past season or All time anytime.`}
       />
 
       <PeriodPicker
@@ -224,13 +229,44 @@ export default async function RankingsPage({
       />
 
       {rows.length === 0 ? (
-        <p className="glass-1 rounded-2xl p-8 text-center text-sm text-muted">
-          {activeFormat === "timed"
-            ? "No timed games finished in this period."
-            : activeFormat === "target"
-              ? "No First to 20 games finished in this period."
-              : "Finish a game and the rankings show up here."}
-        </p>
+        <div className="glass-1 space-y-3 rounded-2xl p-8 text-center text-sm text-muted">
+          <p>
+            {activeFormat === "timed"
+              ? "No timed games finished in this period."
+              : activeFormat === "target"
+                ? "No First to 20 games finished in this period."
+                : period.view === "year"
+                  ? `No finished games in ${period.label} yet. Player stats reset at the start of every year.`
+                  : "Finish a game and the rankings show up here."}
+          </p>
+          {period.view === "year" && activeFormat === "all" && (
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              {prevSeasonOption && (
+                <Link
+                  href={`/rankings?${new URLSearchParams({
+                    view: "year",
+                    p: prevSeasonOption.key,
+                    ...(sortKey === "rating" ? {} : { sort: sortKey }),
+                    ...(isTotalsMode ? { statMode: "totals" } : {}),
+                  }).toString()}`}
+                  className="rounded-full bg-court-ink px-4 py-1.5 text-xs font-bold text-white active:scale-95"
+                >
+                  View {prevSeasonOption.label}
+                </Link>
+              )}
+              <Link
+                href={`/rankings?${new URLSearchParams({
+                  view: "all",
+                  ...(sortKey === "rating" ? {} : { sort: sortKey }),
+                  ...(isTotalsMode ? { statMode: "totals" } : {}),
+                }).toString()}`}
+                className="rounded-full bg-black/[0.06] px-4 py-1.5 text-xs font-bold text-ink active:scale-95"
+              >
+                View All time
+              </Link>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="glass-2 overflow-hidden rounded-2xl">
           <div className="overflow-x-auto">

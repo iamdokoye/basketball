@@ -3,6 +3,7 @@ import { getAccess } from "@/lib/access";
 import { leagueGameDay, leagueTimeZone } from "@/lib/format";
 import { getMe } from "@/lib/identity";
 import { computeMvp, groupByPeriod, localDate, monthKey, weekKey } from "@/lib/mvp";
+import { groupBySeason, seasonKey, seasonLabel, seasonMode } from "@/lib/seasons";
 import { careerTotals, listGames, listPlayers } from "@/lib/queries";
 import { rankPlayers, type Ranked } from "@/lib/rankings";
 import { GameRow } from "@/app/components/GameRow";
@@ -31,14 +32,26 @@ export default async function Home() {
   const final = games
     .filter((g) => g.status === "final")
     .sort((a, b) => b.startMs - a.startMs || b.id - a.id);
-  const career = careerTotals(games, players);
-  const { rows: ranked } = rankPlayers(career, "rating", final.length);
-  const top3 = ranked.filter((r) => r.rank !== null).slice(0, 3);
-  const mine = me ? ranked.find((r) => r.playerId === me.playerId) : undefined;
 
   // The latest week with games: its MVP, results and title cards belong together.
   const tz = leagueTimeZone();
   const day = leagueGameDay();
+  const sMode = seasonMode();
+  const currentSeasonKey = seasonKey(access.now, tz, sMode);
+  const currentSeasonLabel = seasonLabel(currentSeasonKey);
+  const seasons = groupBySeason(games, tz, sMode);
+  const seasonGames = seasons.find((s) => s.key === currentSeasonKey)?.games ?? [];
+  const prevSeason = seasons.find((s) => s.key < currentSeasonKey);
+
+  const seasonCareer = careerTotals(seasonGames, players);
+  const { rows: ranked } = rankPlayers(seasonCareer, "rating", seasonGames.length);
+  const top3 = ranked.filter((r) => r.rank !== null).slice(0, 3);
+  const mine = me ? ranked.find((r) => r.playerId === me.playerId) : undefined;
+  const allTimeMine = me
+    ? rankPlayers(careerTotals(games, players), "rating", final.length).rows.find(
+        (r) => r.playerId === me.playerId,
+      )
+    : undefined;
   const week = groupByPeriod(games, "week", tz, day)[0];
   const isThisWeek = week?.key === weekKey(access.now, tz, day);
   const weekMvp = week ? computeMvp(week.games) : null;
@@ -82,8 +95,10 @@ export default async function Home() {
             <span className="block truncate font-bold">{me.name}</span>
             <span className="tabular block text-sm text-muted">
               {mine
-                ? `${mine.rank ? `Ranked #${mine.rank}` : "Not ranked yet"} · ${mine.rating.toFixed(1)} rating · ${mine.wins}-${mine.losses}`
-                : "No games yet"}
+                ? `${currentSeasonLabel}: ${mine.rank ? `Ranked #${mine.rank}` : "Unranked"} · ${mine.rating.toFixed(1)} rating · ${mine.wins}-${mine.losses}`
+                : allTimeMine
+                  ? `${currentSeasonLabel}: No games yet · All time: ${allTimeMine.wins}-${allTimeMine.losses} (${allTimeMine.rating.toFixed(1)} rtg)`
+                  : "No games yet"}
             </span>
           </span>
           <span className="shrink-0 text-sm font-semibold text-court-ink">Your page →</span>
@@ -274,11 +289,35 @@ export default async function Home() {
       )}
 
       <section className="space-y-3">
-        <SectionHeader title="Top players" href="/rankings" link="Full rankings" />
+        <SectionHeader
+          title={`Top players · ${currentSeasonLabel}`}
+          href="/rankings"
+          link="Full rankings"
+        />
         {top3.length === 0 ? (
-          <p className="glass-1 rounded-2xl p-6 text-center text-sm text-muted">
-            Rankings start after the first finished game.
-          </p>
+          <div className="glass-1 space-y-3 rounded-2xl p-6 text-center text-sm text-muted">
+            <p>
+              No games in the {currentSeasonLabel} season yet. Stats reset at the start of every year.
+            </p>
+            {final.length > 0 && (
+              <div className="flex flex-wrap justify-center gap-2">
+                {prevSeason && (
+                  <Link
+                    href={`/rankings?view=year&p=${encodeURIComponent(prevSeason.key)}`}
+                    className="rounded-full bg-court-ink px-4 py-1.5 text-xs font-bold text-white active:scale-95"
+                  >
+                    {prevSeason.label} rankings
+                  </Link>
+                )}
+                <Link
+                  href="/rankings?view=all"
+                  className="rounded-full bg-black/[0.06] px-4 py-1.5 text-xs font-bold text-ink active:scale-95"
+                >
+                  All-time rankings
+                </Link>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="grid grid-cols-3 items-end gap-2.5 pt-4">
             {[2, 1, 3].map((place) => {
